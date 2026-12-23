@@ -881,6 +881,37 @@ function renderBonus() {
           <td data-label="95% CI">${num(r.ci_low) !== null && num(r.ci_high) !== null ? esc(fmtNum(r.ci_low, 4) + " to " + fmtNum(r.ci_high, 4)) : "—"}</td></tr>`).join("") +
         "</tbody></table></div>"
       : emptyState("Halo analysis will appear once it is in data.json."));
+  renderPrediction();
+}
+
+function renderPrediction() {
+  const P = DATA.prediction || {};
+  const cities = arr(P.city_forecast), scen = arr(P.scenarios);
+  const el = $("#prediction-body");
+  if (!el) return;
+  if (!cities.length || !scen.length) { el.innerHTML = emptyState("Prediction will appear once it is in data.json."); return; }
+  const modelName = { trend_dow: "trend + day-of-week", naive_last_week: "last-week repeat",
+    dow_mean_2wk: "2-week day-of-week mean", ensemble_trend_naive: "trend/naive ensemble" };
+  el.innerHTML =
+    (P.headline ? `<p class="ci-note" style="margin-bottom:14px"><strong>${esc(P.headline)}</strong></p>` : "") +
+    `<div class="table-scroll"><table><thead><tr><th scope="col">City</th><th scope="col">Next 4 weeks night orders</th>` +
+    `<th scope="col">80% range</th><th scope="col">Backtest error (weekly)</th><th scope="col">Margin/order if nothing changes</th></tr></thead><tbody>` +
+    cities.map(c => `<tr><td><strong>${esc(c.city)}</strong><br><span class="change">${esc(modelName[c.chosen_model] || c.chosen_model)}</span></td>` +
+      `<td>${esc(fmtInt(c.next_4wk_orders))}</td><td>${esc(fmtInt(c.next_4wk_low))}–${esc(fmtInt(c.next_4wk_high))}</td>` +
+      `<td>${esc(fmtPct(c.backtest_weekly_mape_pct, 2))} <span class="change">(daily ${esc(fmtPct(c.backtest_daily_mape_pct, 1))})</span></td>` +
+      `<td class="${signClass(c.do_nothing_margin_per_order)}">${esc(fmtINR(c.do_nothing_margin_per_order))}</td></tr>`).join("") +
+    `</tbody></table></div>` +
+    `<div class="table-scroll" style="margin-top:16px"><table><thead><tr><th scope="col">Decision for next 4 weeks</th>` +
+    `<th scope="col">Orders</th><th scope="col">Predicted margin/order</th><th scope="col">Range</th>` +
+    `<th scope="col">Total contribution</th><th scope="col">Orders/store-night</th></tr></thead><tbody>` +
+    scen.map(x => `<tr><td><strong>${esc(x.scenario)}</strong><br><span class="change">${esc(x.assumption)}</span></td>` +
+      `<td>${esc(fmtInt(x.orders_4wk))}</td>` +
+      `<td class="${signClass(x.margin_per_order)}"><strong>${esc(fmtINR(x.margin_per_order))}</strong></td>` +
+      `<td>${esc(fmtINR(x.margin_range_low))} to ${esc(fmtINR(x.margin_range_high))}</td>` +
+      `<td class="${signClass(x.total_contribution_4wk)}">${esc(fmtINR(x.total_contribution_4wk))}</td>` +
+      `<td>${esc(fmtNum(x.orders_per_store_night, 1))} (${esc(fmtInt(x.active_night_stores))} stores)</td></tr>`).join("") +
+    `</tbody></table></div>` +
+    (P.method ? `<p class="ci-note">${esc(P.method)}</p>` : "");
 }
 
 /* Rule-based ask-the-data: answers only from metrics present in DATA.
@@ -948,6 +979,14 @@ function askData(raw) {
         (bestMargin ? `. The best margin per order is in ${bestMargin.band} at ${fmtINR(bestMargin.margin_per_order)}.` : "."),
         src: "Hour-band table" };
     }],
+    [/scenario|next month|next 4 weeks|predicted margin|fee of 25|25 fee|what happens if/, () => {
+      const P = DATA.prediction || {}; const scen = arr(P.scenarios);
+      if (!scen.length) return null;
+      return { text: "Predicted margin per night order for the next 4 weeks: " +
+        scen.map(x => `${x.scenario.split(" (")[0]} ${fmtINR(x.margin_per_order)} (range ${fmtINR(x.margin_range_low)} to ${fmtINR(x.margin_range_high)})`).join(" \u00b7 ") +
+        ". City forecasts and assumptions are in the Bonus tab prediction panel.",
+        src: "Prediction, Bonus tab" };
+    }],
     [/forecast|next week|future|predict/, () => {
       const fc = arr(DATA.forecast).filter(f => num(f.forecast) !== null);
       if (!fc.length) return null;
@@ -1010,7 +1049,8 @@ function initAsk() {
     "What is the night margin per order?",
     "How many night orders since launch?",
     "What is the busiest hour band?",
-    "What does the forecast say?"
+    "What does the forecast say?",
+    "What happens if we charge a 25 fee?"
   ];
   $("#ask-chips").innerHTML = suggestions.map(s =>
     `<button type="button" class="chip">${esc(s)}</button>`).join("");

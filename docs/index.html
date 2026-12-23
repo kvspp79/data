@@ -6,7 +6,7 @@
 <meta name="description" content="Zippto Night Owl — midnight–4 AM grocery launch: unit economics, free-delivery experiment, data quality and the 12 business answers.">
 <meta name="color-scheme" content="light">
 <title>Zippto Night Owl — Decision Dashboard</title>
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to dashboard</a>
@@ -205,6 +205,12 @@
         </article>
       </div>
 
+      <article class="panel">
+        <h3>Prediction: next 4 weeks by city — and what each decision earns</h3>
+        <p class="hint">My city forecasts (backtested on past weeks) and predicted margin per night order under four decisions. Ranges and assumptions are shown — this is a prediction, not a promise.</p>
+        <div id="prediction-body"></div>
+      </article>
+
       <article class="panel ask" aria-labelledby="ask-heading">
         <h3 id="ask-heading">Ask the data</h3>
         <p class="hint">Plain-English answers drawn only from the metrics in <code>data.json</code> — if it is not in the data, it will say so rather than guess.</p>
@@ -227,6 +233,6 @@
 </div>
 
 <noscript><p class="wrap noscript">This dashboard needs JavaScript to load <code>data.json</code> and draw its charts. The underlying answers are in the project report.</p></noscript>
-<script src="app.js?v=5" defer></script>
+<script src="app.js?v=6" defer></script>
 </body>
 </html>
