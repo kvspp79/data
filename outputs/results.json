@@ -653,6 +653,336 @@
   "ontime_note": "On-time = delivered <= promised (15 min night, 10 min day, so night/day promises differ). Strict < is shown for transparency; <= is the standard reading of \"within\".",
   "store_nights_with_zero_orders": 0
  },
+ "robustness": {
+  "base_margin_per_order": -21.52,
+  "tornado": [
+   {
+    "lever": "Orders per store-night",
+    "change": "\u00b120% volume, same 16 stores",
+    "margin_adverse": -39.08,
+    "margin_favourable": -9.82,
+    "swing": 29.26,
+    "breakeven_alone": "47.22 orders/store-night (now 32.75)"
+   },
+   {
+    "lever": "Night store cost",
+    "change": "\u00b120% of \u20b92,300/store-night",
+    "margin_adverse": -35.57,
+    "margin_favourable": -7.48,
+    "swing": 28.09,
+    "breakeven_alone": "\u20b91,595/store-night (30.6% lower)"
+   },
+   {
+    "lever": "Rider cost",
+    "change": "\u00b120% of night rider cost/order",
+    "margin_adverse": -33.12,
+    "margin_favourable": -9.92,
+    "swing": 23.2,
+    "breakeven_alone": "\u20b936.48/order (37.1% lower)"
+   },
+   {
+    "lever": "Basket size (AOV)",
+    "change": "\u00b110% of night AOV",
+    "margin_adverse": -31.97,
+    "margin_favourable": -11.07,
+    "swing": 20.9,
+    "breakeven_alone": "AOV \u20b9572.90 (20.6% higher)"
+   },
+   {
+    "lever": "Delivery fee",
+    "change": "\u00b1\u20b910/order",
+    "margin_adverse": -31.52,
+    "margin_favourable": -11.52,
+    "swing": 20.0,
+    "breakeven_alone": "avg fee \u20b933.10/order (+\u20b921.52)"
+   }
+  ],
+  "margin_ci": {
+   "estimate": -21.52,
+   "ci_low": -23.3,
+   "ci_high": -19.81,
+   "method": "Cluster bootstrap over 896 store-nights (4,000 resamples, seeded): each resampled store-night carries its full \u20b92,300 cost, so the interval reflects store-night density risk, not just order mix.",
+   "prob_margin_positive_pct": 0.0
+  },
+  "store_ranking": [
+   {
+    "store_id": "SHYD02",
+    "city": "Hyderabad",
+    "night_orders": 1240,
+    "orders_per_store_night": 22.14,
+    "gap_to_breakeven_per_night": 25.08,
+    "night_aov": 479.11,
+    "variable_per_order": 49.82,
+    "margin_per_order": -54.05,
+    "total_contribution": -67020.58,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SHYD00",
+    "city": "Hyderabad",
+    "night_orders": 1260,
+    "orders_per_store_night": 22.5,
+    "gap_to_breakeven_per_night": 24.72,
+    "night_aov": 469.46,
+    "variable_per_order": 48.4,
+    "margin_per_order": -53.82,
+    "total_contribution": -67813.49,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SGUR00",
+    "city": "Gurugram",
+    "night_orders": 1269,
+    "orders_per_store_night": 22.66,
+    "gap_to_breakeven_per_night": 24.56,
+    "night_aov": 473.84,
+    "variable_per_order": 48.37,
+    "margin_per_order": -53.13,
+    "total_contribution": -67416.63,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SHYD01",
+    "city": "Hyderabad",
+    "night_orders": 1263,
+    "orders_per_store_night": 22.55,
+    "gap_to_breakeven_per_night": 24.67,
+    "night_aov": 477.93,
+    "variable_per_order": 49.67,
+    "margin_per_order": -52.31,
+    "total_contribution": -66070.15,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SGUR01",
+    "city": "Gurugram",
+    "night_orders": 1340,
+    "orders_per_store_night": 23.93,
+    "gap_to_breakeven_per_night": 23.29,
+    "night_aov": 464.15,
+    "variable_per_order": 45.79,
+    "margin_per_order": -50.33,
+    "total_contribution": -67436.82,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SGUR03",
+    "city": "Gurugram",
+    "night_orders": 1322,
+    "orders_per_store_night": 23.61,
+    "gap_to_breakeven_per_night": 23.61,
+    "night_aov": 469.89,
+    "variable_per_order": 47.28,
+    "margin_per_order": -50.14,
+    "total_contribution": -66291.66,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SGUR02",
+    "city": "Gurugram",
+    "night_orders": 1308,
+    "orders_per_store_night": 23.36,
+    "gap_to_breakeven_per_night": 23.86,
+    "night_aov": 477.96,
+    "variable_per_order": 49.36,
+    "margin_per_order": -49.11,
+    "total_contribution": -64234.84,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SHYD03",
+    "city": "Hyderabad",
+    "night_orders": 1298,
+    "orders_per_store_night": 23.18,
+    "gap_to_breakeven_per_night": 24.04,
+    "night_aov": 486.12,
+    "variable_per_order": 50.7,
+    "margin_per_order": -48.53,
+    "total_contribution": -62991.95,
+    "action": "Shrink first"
+   },
+   {
+    "store_id": "SMUM03",
+    "city": "Mumbai",
+    "night_orders": 2245,
+    "orders_per_store_night": 40.09,
+    "gap_to_breakeven_per_night": 7.13,
+    "night_aov": 462.4,
+    "variable_per_order": 45.76,
+    "margin_per_order": -11.61,
+    "total_contribution": -26060.9,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SMUM00",
+    "city": "Mumbai",
+    "night_orders": 2169,
+    "orders_per_store_night": 38.73,
+    "gap_to_breakeven_per_night": 8.49,
+    "night_aov": 479.48,
+    "variable_per_order": 49.32,
+    "margin_per_order": -10.07,
+    "total_contribution": -21832.7,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SMUM01",
+    "city": "Mumbai",
+    "night_orders": 2248,
+    "orders_per_store_night": 40.14,
+    "gap_to_breakeven_per_night": 7.08,
+    "night_aov": 469.55,
+    "variable_per_order": 47.51,
+    "margin_per_order": -9.78,
+    "total_contribution": -21989.74,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SMUM02",
+    "city": "Mumbai",
+    "night_orders": 2311,
+    "orders_per_store_night": 41.27,
+    "gap_to_breakeven_per_night": 5.95,
+    "night_aov": 480.34,
+    "variable_per_order": 49.44,
+    "margin_per_order": -6.29,
+    "total_contribution": -14538.25,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SBEN02",
+    "city": "Bengaluru",
+    "night_orders": 2494,
+    "orders_per_store_night": 44.54,
+    "gap_to_breakeven_per_night": 2.68,
+    "night_aov": 475.77,
+    "variable_per_order": 48.9,
+    "margin_per_order": -2.75,
+    "total_contribution": -6855.6,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SBEN00",
+    "city": "Bengaluru",
+    "night_orders": 2517,
+    "orders_per_store_night": 44.95,
+    "gap_to_breakeven_per_night": 2.27,
+    "night_aov": 472.9,
+    "variable_per_order": 48.81,
+    "margin_per_order": -2.36,
+    "total_contribution": -5952.62,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SBEN03",
+    "city": "Bengaluru",
+    "night_orders": 2471,
+    "orders_per_store_night": 44.12,
+    "gap_to_breakeven_per_night": 3.09,
+    "night_aov": 478.32,
+    "variable_per_order": 49.84,
+    "margin_per_order": -2.28,
+    "total_contribution": -5644.12,
+    "action": "Watch \u2014 fee/min-basket first"
+   },
+   {
+    "store_id": "SBEN01",
+    "city": "Bengaluru",
+    "night_orders": 2588,
+    "orders_per_store_night": 46.21,
+    "gap_to_breakeven_per_night": 1.0,
+    "night_aov": 482.17,
+    "variable_per_order": 50.01,
+    "margin_per_order": 0.25,
+    "total_contribution": 636.62,
+    "action": "Keep"
+   }
+  ],
+  "city_store_summary": [
+   {
+    "city": "Bengaluru",
+    "night_stores": 4,
+    "keep": 1,
+    "watch": 3,
+    "shrink_first": 0,
+    "best_store": "SBEN01",
+    "worst_store": "SBEN02"
+   },
+   {
+    "city": "Gurugram",
+    "night_stores": 4,
+    "keep": 0,
+    "watch": 0,
+    "shrink_first": 4,
+    "best_store": "SGUR02",
+    "worst_store": "SGUR00"
+   },
+   {
+    "city": "Hyderabad",
+    "night_stores": 4,
+    "keep": 0,
+    "watch": 0,
+    "shrink_first": 4,
+    "best_store": "SHYD03",
+    "worst_store": "SHYD02"
+   },
+   {
+    "city": "Mumbai",
+    "night_stores": 4,
+    "keep": 0,
+    "watch": 4,
+    "shrink_first": 0,
+    "best_store": "SMUM02",
+    "worst_store": "SMUM03"
+   }
+  ],
+  "playbook": {
+   "test_design": {
+    "arms": [
+     "A: \u20b925 flat night fee",
+     "B: \u20b915 fee + \u20b9549 minimum basket",
+     "C: current pricing (control)"
+    ],
+    "randomisation": "By user, stratified by city; 4 full weeks so weekday/weekend mix matches.",
+    "primary_metric": "Contribution margin per assigned user (all assigned users, incl. zero orders).",
+    "users_per_arm_for_rs10_margin_user": 750,
+    "margin_per_user_sd": 69.13
+   },
+   "phases": [
+    {
+     "phase": "Days 0\u201330 \u2014 stop the leak",
+     "actions": [
+      "End blanket free delivery; keep the \u20b925 control fee as the default night fee.",
+      "Freeze new night stores; publish the store ranking to city teams.",
+      "Start the fee/min-basket test in Bengaluru and Mumbai only."
+     ],
+     "guardrails": "Night on-time \u2265 75%, refund rate \u2264 3.5% of GMV, conversion drop vs control < 3 pp.",
+     "kill_criteria": "Stop an arm early if margin/user is below control after 2 weeks with the CI fully below zero."
+    },
+    {
+     "phase": "Days 31\u201360 \u2014 shrink where density cannot pay",
+     "actions": [
+      "Cut night hours or close the Shrink-first stores in Hyderabad and Gurugram; move their demand to the nearest kept store.",
+      "Roll the winning fee arm to Hyderabad/Gurugram kept stores only.",
+      "Re-measure orders/store-night weekly against the 47.22 break-even."
+     ],
+     "guardrails": "Kept stores stay \u2265 40 orders/store-night; day orders/user does not fall (halo check).",
+     "kill_criteria": "Any kept store below 35 orders/store-night for 2 straight weeks loses night hours."
+    },
+    {
+     "phase": "Days 61\u201390 \u2014 scale only what pays",
+     "actions": [
+      "Expand night only in stores at/above break-even density for 4 straight weeks.",
+      "Negotiate rider/store cost using the sensitivity table: volume density first, store cost second.",
+      "Decide city by city: keep, shrink, or exit night, with margin/user as the score."
+     ],
+     "guardrails": "Night margin/order \u2265 \u20b90 in each kept city; repeat rate does not drop below 80%.",
+     "kill_criteria": "Exit night in any city still below \u2212\u20b910/order after fee + shrink actions."
+    }
+   ]
+  },
+  "interpretation": "No single plausible lever closes the \u20b921.52 gap alone: even +20% volume, \u221220% store cost or +\u20b910 fee leaves night negative. Density (orders/store-night) and store cost move margin most, so the fix is a combination \u2014 fee/min-basket plus fewer, denser night stores."
+ },
  "margin_waterfall": {
   "night": [
    {
