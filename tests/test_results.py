@@ -63,3 +63,31 @@ assert len(rb['playbook']['phases']) == 3
 assert rb['playbook']['test_design']['users_per_arm_for_rs10_margin_user'] > 0
 assert D['robustness']['base_margin_per_order'] == rb['base_margin_per_order']
 print('Robustness checks: ALL PASS')
+
+# bonus prediction: backtested city forecast + scenario ordering
+P = R['prediction']
+assert len(P['city_forecast']) == 4 and len(P['scenarios']) == 4
+# city forecasts reconcile exactly to the national forecast, week by week
+nat = [f['forecast'] for f in R['forecast']['series'][-4:]]
+for w in range(4):
+    assert sum(c['weekly'][w]['forecast'] for c in P['city_forecast']) == nat[w], w
+assert sum(c['next_4wk_orders'] for c in P['city_forecast']) == sum(nat)
+for c in P['city_forecast']:
+    assert c['next_4wk_low'] < c['next_4wk_orders'] < c['next_4wk_high'], c
+    # chosen model really is the lowest weekly-MAPE candidate in its backtest
+    bt = c['backtest_all_models']
+    assert c['backtest_weekly_mape_pct'] == min(v['weekly_mape_pct'] for v in bt.values()), c
+    assert 0 < c['backtest_weekly_mape_pct'] < 10 and 0 < c['backtest_daily_mape_pct'] < 15, c
+scen = P['scenarios']
+margins = [x['margin_per_order'] for x in scen]
+assert margins[0] < margins[1] < margins[3] and margins[0] < margins[2] < margins[3], margins
+assert margins[0] < 0 and margins[1] < 0 and margins[2] < 0 < margins[3], margins
+for x in scen:
+    assert x['margin_range_low'] < x['margin_per_order'] < x['margin_range_high'], x
+    assert x['total_range_low'] < x['total_contribution_4wk'] < x['total_range_high'], x
+    assert abs(x['margin_per_order'] * x['orders_4wk'] - x['total_contribution_4wk']) < x['orders_4wk'] * 0.01 + 1, x
+# fee demand response comes from the experiment: cautious bound falls more
+assert 0 < P['fee_demand_factor_cautious'] < P['fee_demand_factor_central'] < 1
+assert scen[1]['orders_4wk'] < scen[0]['orders_4wk'] and scen[3]['active_night_stores'] == 12
+assert D['prediction']['scenarios'][3]['margin_per_order'] == margins[3]
+print('Prediction checks: ALL PASS')
