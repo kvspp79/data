@@ -36,6 +36,57 @@ playbook_md = '\n'.join(
     f"\n\nGuardrails: {ph['guardrails']} Stop rule: {ph['kill_criteria']}\n"
     for ph in RB['playbook']['phases'])
 
+memo = f"""# CFO memo — Zippto Night Owl (1 page)
+
+From: Praneeth
+
+**My suggestion:** Stop free night delivery for everyone now. Keep night
+delivery in Bengaluru and Mumbai with a night fee (at least
+{inr(B['fee_needed_per_night_order'],0)}) and/or a minimum basket value.
+Reduce night stores or nights in Hyderabad and Gurugram first. Check again
+after 4 weeks against break-even of {B['breakeven_orders_per_store_night']}
+orders per store per night.
+
+**Why I am suggesting this**
+
+1. **Night orders lose money.** One night order loses
+   {inr(-K['night_margin_per_order'])}, while one day order makes
+   +{inr(K['day_margin_per_order'])}. Before store cost, a night order makes
+   +{inr(B['variable_contribution_per_night_order'])}, but keeping 16 stores
+   open for 56 nights at ₹2,300 per store-night costs
+   {inr(B['alloc_per_night_order'])} per night order because each store gets
+   only {B['actual_orders_per_store_night']} orders per night. Bengaluru is
+   close to break-even ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])});
+   Hyderabad ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])}) and
+   Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) are far
+   from it.
+2. **Free delivery increased orders but not profit.** Night orders per assigned
+   user went up +{E['lift_pct']}% (95% CI +{E['lift_ci_low_pct']} to
+   +{E['lift_ci_high_pct']}%), but margin per assigned user was
+   {inr(E['groups'][0]['margin_per_user'])} with free delivery compared to
+   {inr(E['groups'][1]['margin_per_user'])} in control. Conversion did not
+   really change, and the weekly effect fell from {E['weekly'][0]['lift_pct']}%
+   to {E['weekly'][-1]['lift_pct']}% by week 8.
+3. **No clear daytime benefit, and night demand is slowly falling.** Daytime
+   orders increased by only {R['halo']['rows'][2]['diff']:+.3f} per user
+   (p = {R['halo']['rows'][2]['p_value']:.2f}, not clear), and night demand is
+   falling about {-R['forecast']['trend_pct_per_week']}% per week. Night
+   customers are loyal ({K['night_repeat_rate_pct']}% repeat, on-time
+   {K['night_ontime_pct']}%), so night delivery is worth keeping where enough
+   orders come in.
+
+**Risks:** A fee may reduce order frequency further, so Zippto should test fee
+levels city by city. Closing stores may affect the delivery time promise.
+Eight weeks of data cannot prove long-term customer value.
+
+**Next step:** Implement the fee/minimum basket and Hyderabad/Gurugram store
+reductions within 1 week. Success after 4 weeks means night contribution of
+₹0 or more per order and at least {B['breakeven_orders_per_store_night']}
+orders per store per night in the cities where night delivery continues.
+
+My dashboard: {DASH} · My repository: {REPO}
+"""
+
 report = f"""# Zippto Night Owl — are late-night orders making or losing money?
 
 I am Praneeth, and this is my report. I studied Zippto's night delivery
@@ -329,59 +380,13 @@ Run `python3 src/build.py` (you need the dataset files in `data/raw/`). This
 creates my results in `outputs/` and dashboard data in `docs/data.json`. Then
 run `python3 tests/test_sql.py` to check that my SQL answers match my Python
 answers. I have written all steps in the README.
+
+## 11. CFO memo (M6) — 1 page
+
+{memo.split(chr(10),1)[1].strip()}
 """
 (REP / 'report.md').write_text(report)
 
-memo = f"""# CFO memo — Zippto Night Owl (1 page)
-
-From: Praneeth
-
-**My suggestion:** Stop free night delivery for everyone now. Keep night
-delivery in Bengaluru and Mumbai with a night fee (at least
-{inr(B['fee_needed_per_night_order'],0)}) and/or a minimum basket value.
-Reduce night stores or nights in Hyderabad and Gurugram first. Check again
-after 4 weeks against break-even of {B['breakeven_orders_per_store_night']}
-orders per store per night.
-
-**Why I am suggesting this**
-
-1. **Night orders lose money.** One night order loses
-   {inr(-K['night_margin_per_order'])}, while one day order makes
-   +{inr(K['day_margin_per_order'])}. Before store cost, a night order makes
-   +{inr(B['variable_contribution_per_night_order'])}, but keeping 16 stores
-   open for 56 nights at ₹2,300 per store-night costs
-   {inr(B['alloc_per_night_order'])} per night order because each store gets
-   only {B['actual_orders_per_store_night']} orders per night. Bengaluru is
-   close to break-even ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])});
-   Hyderabad ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])}) and
-   Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) are far
-   from it.
-2. **Free delivery increased orders but not profit.** Night orders per assigned
-   user went up +{E['lift_pct']}% (95% CI +{E['lift_ci_low_pct']} to
-   +{E['lift_ci_high_pct']}%), but margin per assigned user was
-   {inr(E['groups'][0]['margin_per_user'])} with free delivery compared to
-   {inr(E['groups'][1]['margin_per_user'])} in control. Conversion did not
-   really change, and the weekly effect fell from {E['weekly'][0]['lift_pct']}%
-   to {E['weekly'][-1]['lift_pct']}% by week 8.
-3. **No clear daytime benefit, and night demand is slowly falling.** Daytime
-   orders increased by only {R['halo']['rows'][2]['diff']:+.3f} per user
-   (p = {R['halo']['rows'][2]['p_value']:.2f}, not clear), and night demand is
-   falling about {-R['forecast']['trend_pct_per_week']}% per week. Night
-   customers are loyal ({K['night_repeat_rate_pct']}% repeat, on-time
-   {K['night_ontime_pct']}%), so night delivery is worth keeping where enough
-   orders come in.
-
-**Risks:** A fee may reduce order frequency further, so Zippto should test fee
-levels city by city. Closing stores may affect the delivery time promise.
-Eight weeks of data cannot prove long-term customer value.
-
-**Next step:** Implement the fee/minimum basket and Hyderabad/Gurugram store
-reductions within 1 week. Success after 4 weeks means night contribution of
-₹0 or more per order and at least {B['breakeven_orders_per_store_night']}
-orders per store per night in the cities where night delivery continues.
-
-My dashboard: {DASH} · My repository: {REPO}
-"""
 (REP / 'cfo-memo.md').write_text(memo)
 
 ai = f"""# AI judgment — where I used AI, how I checked it, and where it was wrong
@@ -540,7 +545,7 @@ submission = f"""# My submission
 - Live dashboard: {DASH}
 - Report (HTML): {DASH}report.html
 - Report (PDF): {DASH}report.pdf
-- CFO memo: {REPO}/blob/main/report/cfo-memo.md
+- CFO memo: section 11 of my report ({DASH}report.html), standalone copy at {REPO}/blob/main/report/cfo-memo.md
 - AI judgment note: {REPO}/blob/main/report/ai-judgment.md
 - SQL: {REPO}/blob/main/sql/answers.sql · Notebook: {REPO}/blob/main/notebook/analysis.ipynb
 
