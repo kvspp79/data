@@ -42,7 +42,7 @@ const arr = v => (Array.isArray(v) ? v : []);
 /* ---------------- tabs ---------------- */
 function initTabs() {
   const tabs = $$('[role="tab"]');
-  function select(tab, focus) {
+  function select(tab, focus, scroll) {
     tabs.forEach(t => {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
@@ -50,10 +50,17 @@ function initTabs() {
       document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
     });
     if (focus) tab.focus();
+    if (scroll) {
+      const panel = document.getElementById(tab.getAttribute("aria-controls"));
+      const nav = document.querySelector(".tabs");
+      const y = panel.getBoundingClientRect().top + window.scrollY -
+        (nav ? nav.offsetHeight + 18 : 84);
+      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    }
     try { history.replaceState(null, "", "#" + tab.id.replace("tab-", "")); } catch (e) { /* file:// */ }
   }
   tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => select(tab, false));
+    tab.addEventListener("click", () => select(tab, false, true));
     tab.addEventListener("keydown", e => {
       let j = null;
       if (e.key === "ArrowRight") j = (i + 1) % tabs.length;
@@ -280,12 +287,16 @@ function lineChart(el, cfg) {
   if (cfg.band) { cfg.band.low.forEach(v => { if (num(v) !== null) allY.push(num(v)); });
                   cfg.band.high.forEach(v => { if (num(v) !== null) allY.push(num(v)); }); }
   if (!allY.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
-  const W = 640, H = 300, m = { t: 16, r: 18, b: 42, l: 58 };
+  const W = 640, H = 320, m = { t: 16, r: 68, b: 64, l: 58 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const zeroBase = cfg.zeroBase !== false;
-  const { lo, hi, ticks } = niceTicks(zeroBase ? Math.min(0, Math.min(...allY)) : Math.min(...allY),
-                                      Math.max(...allY), 4);
-  const x = i => m.l + (labels.length === 1 ? iw / 2 : (i / (labels.length - 1)) * iw);
+  const yMin = Math.min(...allY), yMax = Math.max(...allY);
+  const yPad = zeroBase ? 0 : Math.max((yMax - yMin) * 0.12, Math.abs(yMax) * 0.01);
+  const { lo, hi, ticks } = niceTicks(zeroBase ? Math.min(0, yMin) : yMin - yPad,
+                                      yMax + yPad, cfg.yTickCount || 4);
+  const xPad = 12;
+  const x = i => m.l + xPad + (labels.length === 1 ? (iw - 2 * xPad) / 2
+    : (i / (labels.length - 1)) * (iw - 2 * xPad));
   const y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
   const fmt = cfg.yFmt || (v => fmtInt(v));
   let svg = "";
@@ -293,17 +304,18 @@ function lineChart(el, cfg) {
     svg += `<line class="${t === 0 ? "zero" : "grid"}" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>` +
       `<text class="tick" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(fmt(t))}</text>`;
   });
-  const step = Math.ceil(labels.length / 6);
+  const step = labels.length > 14 ? Math.ceil(labels.length / 12) : 1;
   labels.forEach((lab, i) => {
     if (i % step === 0 || i === labels.length - 1)
-      svg += `<text class="tick" x="${x(i)}" y="${H - 14}" text-anchor="middle">${esc(lab)}</text>`;
+      svg += `<text class="tick" transform="translate(${x(i)},${H - m.b + 14}) rotate(-32)" text-anchor="end">${esc(lab)}</text>`;
   });
   if (cfg.band) {
     const top = cfg.band.high.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean);
     const bot = cfg.band.low.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean).reverse();
     if (top.length && bot.length)
-      svg += `<polygon points="${top.concat(bot).join(" ")}" fill="${C.rose}" opacity="0.22"/>`;
+      svg += `<polygon points="${top.concat(bot).join(" ")}" fill="${C.rose}" opacity="0.38" stroke="${C.roseDark}" stroke-width="1" stroke-dasharray="4 3"/>`;
   }
+  const endLabels = [];
   series.forEach(s => {
     const pts = s.points.map((p, i) => num(p.y) === null ? null : { cx: x(i), cy: y(num(p.y)), v: num(p.y) }).filter(Boolean);
     if (pts.length > 1)
@@ -311,8 +323,15 @@ function lineChart(el, cfg) {
     pts.forEach(p => { svg += `<circle cx="${p.cx}" cy="${p.cy}" r="3.6" fill="${s.color}"><title>${esc(s.name)}: ${esc(fmt(p.v))}</title></circle>`; });
     if (pts.length && cfg.endLabels !== false) {
       const last = pts[pts.length - 1];
-      svg += `<text class="val" x="${Math.min(last.cx, W - m.r - 2)}" y="${last.cy - 10}" text-anchor="end">${esc(fmt(last.v))}</text>`;
+      endLabels.push({ x: last.cx + 9, y: last.cy + 4, text: fmt(last.v) });
     }
+  });
+  endLabels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < endLabels.length; i++)
+    if (endLabels[i].y - endLabels[i - 1].y < 17) endLabels[i].y = endLabels[i - 1].y + 17;
+  endLabels.forEach(l => {
+    const ly = Math.min(Math.max(l.y, m.t + 8), H - m.b);
+    svg += `<text class="val" x="${l.x}" y="${ly}" text-anchor="start">${esc(l.text)}</text>`;
   });
   el.innerHTML = legendHtml(series.map(s => ({ name: s.name, color: s.color }))
       .concat(cfg.band ? [{ name: cfg.band.name || "Uncertainty band", color: C.rose }] : [])) +
@@ -325,19 +344,32 @@ function barChart(el, cfg) {
   const rows = cfg.rows.filter(r => num(r.value) !== null);
   if (!rows.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
   const fmt = cfg.fmt || (v => fmtINR(v));
-  const W = 640, rowH = 44, m = { t: 8, r: 92, b: 8, l: 150 };
+  const W = 640, rowH = 44, m = { t: 8, r: 78, b: 30, l: 150 };
   const H = m.t + m.b + rows.length * rowH, iw = W - m.l - m.r;
   const vals = rows.map(r => num(r.value));
-  const { lo, hi } = niceTicks(Math.min(0, Math.min(...vals)), Math.max(0, Math.max(...vals)), 4);
+  let { lo, hi, ticks } = niceTicks(Math.min(0, Math.min(...vals)), Math.max(0, Math.max(...vals)), 4);
+  // Keep zero visibly inside the plot even when every bar has one sign,
+  // so negative bars clearly extend left of the zero line.
+  if (hi <= 0) hi = -lo * 0.28;
+  if (lo >= 0) lo = -hi * 0.28;
+  ticks = ticks.filter(t => t > lo && t < hi);
+  if (!ticks.includes(0)) ticks.push(0);
   const x = v => m.l + ((v - lo) / (hi - lo)) * iw;
-  let svg = `<line class="zero" x1="${x(0)}" x2="${x(0)}" y1="${m.t}" y2="${H - m.b}"/>`;
+  let svg = `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}"/>`;
+  ticks.forEach(t => {
+    svg += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/>` +
+      `<text class="tick" x="${x(t)}" y="${H - m.b + 18}" text-anchor="middle">${esc(fmt(t))}</text>`;
+  });
+  svg += `<line class="zero" x1="${x(0)}" x2="${x(0)}" y1="${m.t}" y2="${H - m.b}"/>`;
   rows.forEach((r, i) => {
     const v = num(r.value), cy = m.t + i * rowH + rowH / 2, bh = 24;
     const bx = Math.min(x(0), x(v)), bw = Math.max(2, Math.abs(x(v) - x(0)));
     const color = r.color || (v < 0 ? C.rose : C.teal);
     svg += `<text class="cat" x="${m.l - 10}" y="${cy + 4}" text-anchor="end">${esc(r.label)}</text>` +
       `<rect x="${bx}" y="${cy - bh / 2}" width="${bw}" height="${bh}" rx="5" fill="${color}"><title>${esc(r.label)}: ${esc(fmt(v))}</title></rect>` +
-      `<text class="val" x="${v < 0 ? bx - 8 : bx + bw + 8}" y="${cy + 4}" text-anchor="${v < 0 ? "end" : "start"}">${esc(fmt(v))}</text>`;
+      (v < 0 && bw > 74
+        ? `<text class="val val-in" x="${bx + 9}" y="${cy + 4}" text-anchor="start">${esc(fmt(v))}</text>`
+        : `<text class="val" x="${v < 0 ? bx - 8 : bx + bw + 8}" y="${cy + 4}" text-anchor="${v < 0 ? "end" : "start"}">${esc(fmt(v))}</text>`);
   });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cfg.aria || "Bar chart")}">${svg}</svg>` +
     chartTable([cfg.labelHeader || "Group", cfg.valueHeader || "Value"],
@@ -504,7 +536,7 @@ function simDefaults() {
   const rate = num(d.gross_margin_on_goods) ?? num(d.gross_margin_rate) ?? num(d.gm_rate) ??
     (num(d.gross_margin_pct) !== null ? num(d.gross_margin_pct) / 100 : 0.22);
   return {
-    ordersPerStoreNight: num(d.night_orders_per_store_night),
+    ordersPerStoreNight: num(d.night_orders_per_store_night), nightOrders: num(d.night_orders),
     avgGmv: num(d.avg_gmv), avgDiscount: num(d.avg_discount) ?? 0,
     deliveryFee: num(d.delivery_fee) ?? 0, riderCost: num(d.rider_cost) ?? 0,
     packaging: num(d.packaging) ?? 0, storeCost: num(d.store_cost) ?? 0,
@@ -521,8 +553,11 @@ function renderSimulator() {
     $("#sim-assumptions").innerHTML = "";
     return;
   }
+  // Offset the fee slider grid so the exact current fee (₹11.58) is a
+  // valid stop while keyboard/drag steps stay a sensible ₹0.50.
+  const feeOffset = Math.round((((d.deliveryFee % 0.5) + 0.5) % 0.5) * 100) / 100;
   const sliders = [
-    { id: "fee", label: "Delivery fee charged", min: 0, max: 80, step: 0.01, value: d.deliveryFee, fmt: v => fmtINR(v, { decimals: 2 }) },
+    { id: "fee", label: "Delivery fee charged", min: feeOffset, max: 80 + feeOffset, step: 0.5, value: d.deliveryFee, fmt: v => fmtINR(v, { decimals: 2 }), noteMin: "₹0", noteMax: "₹80" },
     { id: "uplift", label: "Minimum-basket AOV uplift", min: 0, max: 50, step: 1, value: 0, fmt: v => "+" + v + "% AOV" },
     { id: "rider", label: "Rider cost / order", min: 0, max: Math.max(120, Math.ceil(d.riderCost * 2)), step: 1, value: Math.round(d.riderCost), fmt: v => fmtINR(v, { decimals: 0 }) },
     { id: "stores", label: "Active night stores", min: 1, max: Math.max(50, Math.ceil(d.activeStores * 3)), step: 1, value: Math.round(d.activeStores), fmt: v => fmtInt(v) + " stores" }
@@ -531,12 +566,12 @@ function renderSimulator() {
     <div class="sim-control">
       <label for="sim-${s.id}">${esc(s.label)} <output id="sim-${s.id}-out" for="sim-${s.id}"></output></label>
       <input type="range" id="sim-${s.id}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}">
-      <div class="range-note"><span>${esc(s.fmt(s.min))}</span><span>${esc(s.fmt(s.max))}</span></div>
+      <div class="range-note"><span>${esc(s.noteMin || s.fmt(s.min))}</span><span>${esc(s.noteMax || s.fmt(s.max))}</span></div>
     </div>`).join("");
   $("#sim-assumptions").innerHTML = `<ul>
     <li>Starting point from data: AOV ${fmtINR(d.avgGmv)}, average discount ${fmtINR(d.avgDiscount)},
       packaging ${fmtINR(d.packaging)}/order, night store cost ${fmtINR(d.storeCost, { decimals: 0 })}/store-night,
-      ${fmtNum(d.ordersPerStoreNight, 1)} night orders per store-night, ${fmtInt(d.nights)} nights in the horizon${d.repeatRate !== null ? `, repeat rate ${fmtPct(d.repeatRate <= 1 ? d.repeatRate * 100 : d.repeatRate)}` : ""}.</li>
+      ${fmtNum(d.ordersPerStoreNight, 2)} night orders per store-night, ${fmtInt(d.nights)} nights in the horizon${d.repeatRate !== null ? `, repeat rate ${fmtPct(d.repeatRate <= 1 ? d.repeatRate * 100 : d.repeatRate)}` : ""}.</li>
     <li>Goods margin is ${(d.goodsRate * 100).toFixed(0)}% of (GMV after the AOV uplift, minus the average discount, held fixed).</li>
     <li>Margin/order = goods margin + delivery fee − rider cost − packaging − store cost ÷ orders per store-night.
       Total = margin/order × orders per store-night × active stores × nights.</li>
@@ -554,11 +589,12 @@ function renderSimulator() {
     const beforeStore = d.goodsRate * (aov - d.avgDiscount) + v.fee - v.rider - d.packaging;
     // Total nightly demand is held fixed at today's level; changing active
     // stores redistributes it, so fewer stores = more orders per store-night.
-    const demandPerNight = d.ordersPerStoreNight * d.activeStores;
+    const demandPerNight = d.nightOrders !== null && d.nights > 0
+      ? d.nightOrders / d.nights : d.ordersPerStoreNight * d.activeStores;
     const ordersPerStoreNight = v.stores > 0 ? demandPerNight / v.stores : 0;
     const storePerOrder = ordersPerStoreNight > 0 ? d.storeCost / ordersPerStoreNight : 0;
     const margin = beforeStore - storePerOrder;
-    const totalOrders = demandPerNight * d.nights;
+    const totalOrders = d.nightOrders !== null ? d.nightOrders : demandPerNight * d.nights;
     const total = margin * totalOrders;
     const breakEven = beforeStore > 0 ? d.storeCost / beforeStore : null;
     const gap = breakEven !== null ? breakEven - ordersPerStoreNight : null;
@@ -648,7 +684,7 @@ function renderExperiment() {
     title: "Weekly night orders per assigned user by group",
     aria: "Line chart of weekly night orders per assigned user, free delivery versus control",
     empty: "Weekly experiment data will appear once it is in data.json.",
-    yFmt: v => fmtNum(v, 2),
+    yFmt: v => fmtNum(v, 3),
     series: [
       { name: "Free delivery", color: C.roseDark, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.free_orders_per_user })) },
       { name: "Control", color: C.teal, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.control_orders_per_user })) }
@@ -728,7 +764,7 @@ function renderAnswers() {
 function renderBonus() {
   const fc = arr(DATA.forecast);
   lineChart($("#chart-forecast"), {
-    title: "Night orders: actual vs forecast",
+    title: "Night orders: actual vs forecast", zeroBase: false, yTickCount: 7,
     aria: "Line chart of actual night orders against forecast with uncertainty band",
     empty: "Forecast will appear once forecast data is in data.json.",
     series: [
