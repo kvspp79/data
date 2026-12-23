@@ -1,0 +1,5 @@
+city,orders,night_orders,net_gmv,night_aov,day_aov,night_margin_per_order,night_margin_refund_adj,day_margin_per_order,ontime_night_pct,ontime_day_pct,refund_night_pct,store_alloc_per_night_order,night_orders_per_store_night
+Bengaluru,58749,10070,32123771.74,477.32,574.42,-1.77,-4.69,96.98,80.26,66.46,2.78,51.16,44.96
+Gurugram,31009,5239,17017372.66,471.39,577.5,-50.65,-53.49,97.63,79.92,66.2,2.73,98.34,23.39
+Hyderabad,30642,5061,16815852.52,478.21,575.15,-52.14,-54.67,97.14,80.08,66.81,2.4,101.8,22.59
+Mumbai,53326,8973,29164027.49,472.94,575.08,-9.41,-12.34,97.14,80.73,66.81,2.82,57.42,40.06
