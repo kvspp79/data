@@ -39,4 +39,6 @@ g = {x['group']: x for x in R['experiment']['groups']}
 assert g['free_delivery']['assigned_users'] + g['control']['assigned_users'] == 42000
 assert R['breakeven']['n_nights'] == 56 and R['breakeven']['night_enabled_stores'] == 16
 assert abs(R['breakeven']['store_cost_total'] - 16 * 56 * 2300) < 0.01
+# simulator must use the exact night-order total, not rounded orders/store-night x stores x nights
+assert D['simulator_defaults']['night_orders'] == R['kpis']['night_orders'] == 29343
 print('Result reconciliations: ALL PASS')
