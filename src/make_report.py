@@ -555,39 +555,60 @@ thead th{{border-bottom:2px solid #DA7B93}} @media print{{body{{margin:0;backgro
 <body><p><a href="./">← Dashboard</a> · <a href="report.pdf">PDF</a></p>{body}</body></html>""")
 
 # PDF via fpdf2 if available (CI installs it; local may use /tmp/pylibs).
-# Markdown syntax is stripped; tables are set in a small mono font.
+# Tables are drawn as real ruled tables with wrapped cells and a shaded
+# header row, sized by content, instead of spaced monospace text.
 try:
     import sys
     sys.path.insert(0, '/tmp/pylibs')
     from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
     pdf = FPDF(); pdf.set_auto_page_break(True, 15); pdf.add_page()
+    pdf.set_margins(12, 12, 12)
     pdf.set_font('helvetica', 'B', 16)
-    pdf.multi_cell(0, 8, 'Zippto Night Owl - Report')
+    pdf.multi_cell(0, 8, 'Zippto Night Owl - Report', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     text = report.replace('₹', 'Rs ').replace('—', '-').replace('–', '-').replace('×', 'x').replace('÷', '/')
     text = text.replace('**', '').replace('`', '')
     text = text.encode('latin-1', 'replace').decode('latin-1')
     import textwrap
-    for line in text.splitlines():
-        if re.match(r'^\|[\s:|-]+\|$', line):
+    lines = text.splitlines(); i = 0
+    while i < len(lines):
+        line = lines[i]
+        # --- markdown table -> ruled PDF table ---
+        if line.startswith('|') and i + 1 < len(lines) and re.match(r'^\|[\s:|-]+\|$', lines[i + 1]):
+            rows = [[c.strip() for c in line.strip('|').split('|')]]
+            i += 2
+            while i < len(lines) and lines[i].startswith('|'):
+                rows.append([c.strip() for c in lines[i].strip('|').split('|')]); i += 1
+            ncol = max(len(r) for r in rows)
+            rows = [r + [''] * (ncol - len(r)) for r in rows]
+            # column widths from longest cell, capped so text columns wrap
+            weights = []
+            for c in range(ncol):
+                longest = max(len(r[c]) for r in rows)
+                weights.append(min(max(longest, 6), 42))
+            total_w = sum(weights)
+            widths = tuple(max(7, round(100 * w / total_w)) for w in weights)
+            pdf.ln(2); pdf.set_font('helvetica', '', 8)
+            with pdf.table(col_widths=widths, text_align='LEFT', line_height=4.6) as table:
+                for ri, r in enumerate(rows):
+                    row = table.row()
+                    for cell in r:
+                        row.cell(cell)
+            pdf.ln(3); pdf.set_font('helvetica', '', 10)
             continue
-        pdf.set_x(10)
+        i += 1
         if line.startswith('#'):
-            pdf.set_font('helvetica', 'B', 12)
-            for w in textwrap.wrap(line.lstrip('# '), 95) or ['']:
-                pdf.set_x(10); pdf.multi_cell(190, 7, w)
-            pdf.set_font('helvetica', '', 10)
-        elif line.startswith('|'):
-            pdf.set_font('courier', '', 6.5)
-            cells = [c.strip() for c in line.strip('|').split('|')]
-            for w in textwrap.wrap('  |  '.join(cells), 150) or ['']:
-                pdf.set_x(10); pdf.multi_cell(190, 4.5, w)
+            pdf.ln(2); pdf.set_font('helvetica', 'B', 12.5)
+            pdf.multi_cell(0, 7, line.lstrip('# '), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
             pdf.set_font('helvetica', '', 10)
         elif line.strip():
-            for w in textwrap.wrap(line, 112) or ['']:
-                pdf.set_x(10); pdf.multi_cell(190, 5.5, w)
+            pdf.set_font('helvetica', '', 10)
+            pdf.multi_cell(0, 5.5, line.strip(), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         else:
-            pdf.ln(3)
+            pdf.ln(2.5)
     pdf.output(str(ROOT / 'report' / 'report.pdf'))
+    # Pages serves docs/ directly, so keep a copy beside report.html
+    import shutil; shutil.copyfile(ROOT / 'report' / 'report.pdf', ROOT / 'docs' / 'report.pdf')
     print('PDF written')
 except Exception as e:
     print('PDF skipped:', e)
