@@ -1,0 +1,5 @@
+scenario,orders_4wk,margin_per_order,total_contribution_4wk,orders_per_store_night,active_night_stores,margin_range_low,margin_range_high,total_range_low,total_range_high,assumption
+"A. Do nothing (16 stores, fee mix as today)",13819,-25.86,-357332,30.85,16,-28.68,-22.75,-381887,-328006,"Demand follows my city forecast; fee mix, basket and costs as since launch."
+B. ₹25 night fee for everyone (16 stores),13321,-15.22,-202803,29.73,16,-21.03,-12.0,-260570,-166747,"Volume falls 3.6% (central, from last-4-week experiment rates; cautious bound 6.9% from the full experiment). Basket/rider cost unchanged, as AOV did not move in the experiment."
+C. Shrink Hyderabad + Gurugram to 2 night stores each (12 stores),13106,-10.26,-134420,39.01,12,-15.99,-7.8,-190985,-106681,I assume 85% of Hyderabad/Gurugram night demand is kept by the remaining stores (range 70–100%); fee mix unchanged.
+D. B + C combined — my recommendation,12634,0.96,12172,37.6,12,-7.39,3.51,-82097,46280,"₹25 fee plus shrink, same assumptions as B and C combined."

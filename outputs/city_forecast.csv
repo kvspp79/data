@@ -1,0 +1,5 @@
+city,chosen_model,backtest_weekly_mape_pct,backtest_daily_mape_pct,next_4wk_orders,next_4wk_low,next_4wk_high,variable_per_order,avg_fee,do_nothing_margin_per_order
+Bengaluru,naive_last_week,1.3,7.03,4754,4595,4939,49.39,11.75,-4.8
+Mumbai,dow_mean_2wk,2.16,8.23,4312,4150,4512,48.01,11.33,-11.73
+Gurugram,naive_last_week,2.82,8.33,2405,2323,2500,47.68,11.38,-59.43
+Hyderabad,dow_mean_2wk,2.47,8.32,2348,2247,2470,49.65,11.89,-60.06
