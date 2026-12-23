@@ -1,0 +1,5 @@
+data/raw/
+data/*.zip
+__pycache__/
+*.pyc
+report/report.pdf
