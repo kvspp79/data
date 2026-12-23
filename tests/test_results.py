@@ -42,3 +42,24 @@ assert abs(R['breakeven']['store_cost_total'] - 16 * 56 * 2300) < 0.01
 # simulator must use the exact night-order total, not rounded orders/store-night x stores x nights
 assert D['simulator_defaults']['night_orders'] == R['kpis']['night_orders'] == 29343
 print('Result reconciliations: ALL PASS')
+
+# robustness additions must reconcile with headline numbers
+rb = R['robustness']
+assert rb['base_margin_per_order'] == R['kpis']['night_margin_per_order'] == -21.52
+assert len(rb['tornado']) == 5
+assert all(t['margin_adverse'] < rb['base_margin_per_order'] < t['margin_favourable']
+           for t in rb['tornado']), rb['tornado']
+assert [t['swing'] for t in rb['tornado']] == sorted((t['swing'] for t in rb['tornado']), reverse=True)
+ci = rb['margin_ci']
+assert ci['ci_low'] < ci['estimate'] < ci['ci_high'] < 0, ci  # loss is not sampling noise
+stores = rb['store_ranking']
+assert len(stores) == 16
+assert sum(x['night_orders'] for x in stores) == R['kpis']['night_orders']
+assert abs(sum(x['total_contribution'] for x in stores)
+           - R['kpis']['night_contribution_total']) < 1.0
+assert [x['margin_per_order'] for x in stores] == sorted(x['margin_per_order'] for x in stores)
+assert sum(c['keep'] + c['watch'] + c['shrink_first'] for c in rb['city_store_summary']) == 16
+assert len(rb['playbook']['phases']) == 3
+assert rb['playbook']['test_design']['users_per_arm_for_rs10_margin_user'] > 0
+assert D['robustness']['base_margin_per_order'] == rb['base_margin_per_order']
+print('Robustness checks: ALL PASS')
