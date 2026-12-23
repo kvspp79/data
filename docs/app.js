@@ -1,0 +1,915 @@
+"use strict";
+/* Zippto Night Owl dashboard — self-contained, no libraries.
+   Loads data.json (same folder). Every section degrades to a clear
+   empty state if its key is missing, so the shell is safe to publish
+   before the real data lands. */
+
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const C = { plum: "#2E151B", rose: "#DA7B93", roseDark: "#9E4259", teal: "#376E6F", deep: "#1C3334" };
+let DATA = {};
+
+/* ---------------- formatting (Indian numbering) ---------------- */
+const num = v => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+const intIN = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const fmtInt = v => (num(v) === null ? "—" : intIN.format(Math.round(num(v))));
+function fmtINR(v, opts) {
+  const n = num(v); if (n === null) return "—";
+  const o = opts || {};
+  if (o.compact && Math.abs(n) >= 100000) {
+    const c = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 2 }).format(Math.abs(n));
+    return (n < 0 ? "−₹" : "₹") + c;
+  }
+  const dec = o.decimals !== undefined ? o.decimals : (Math.abs(n) < 1000 ? 2 : 0);
+  return (n < 0 ? "−₹" : "₹") + new Intl.NumberFormat("en-IN",
+    { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(Math.abs(n));
+}
+const fmtPct = (v, dec) => (num(v) === null ? "—" : num(v).toFixed(dec === undefined ? 1 : dec) + "%");
+const fmtSignedPct = v => (num(v) === null ? "—" : (num(v) > 0 ? "+" : num(v) < 0 ? "−" : "") + Math.abs(num(v)).toFixed(1) + "%");
+const fmtNum = (v, dec) => (num(v) === null ? "—" : num(v).toFixed(dec === undefined ? 2 : dec));
+function fmtDate(v) {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (isNaN(d)) return String(v);
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+const esc = s => String(s === null || s === undefined ? "" : s)
+  .replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const emptyState = msg => `<div class="empty">${esc(msg)}</div>`;
+const signClass = v => (num(v) === null ? "" : num(v) < 0 ? "neg" : num(v) > 0 ? "pos" : "");
+const arr = v => (Array.isArray(v) ? v : []);
+
+/* ---------------- tabs ---------------- */
+function initTabs() {
+  const tabs = $$('[role="tab"]');
+  function select(tab, focus) {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+    });
+    if (focus) tab.focus();
+    try { history.replaceState(null, "", "#" + tab.id.replace("tab-", "")); } catch (e) { /* file:// */ }
+  }
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => select(tab, false));
+    tab.addEventListener("keydown", e => {
+      let j = null;
+      if (e.key === "ArrowRight") j = (i + 1) % tabs.length;
+      if (e.key === "ArrowLeft") j = (i - 1 + tabs.length) % tabs.length;
+      if (e.key === "Home") j = 0;
+      if (e.key === "End") j = tabs.length - 1;
+      if (j !== null) { e.preventDefault(); select(tabs[j], true); }
+    });
+  });
+  const fromHash = tabs.find(t => t.id === "tab-" + location.hash.replace("#", ""));
+  if (fromHash) select(fromHash, false);
+}
+
+/* ---------------- hero & definitions ---------------- */
+const DEFAULT_DEFS = {
+  "Night": "Orders placed 00:00–04:00 IST. Everything else is day.",
+  "Since launch": "Orders placed on or after 28 September 2026, 00:00 IST, when night delivery launched.",
+  "Net GMV": "Gross merchandise value minus refunded GMV (refunds are separate negative rows linked by order_id).",
+  "AOV": "Average order value — GMV divided by delivered orders.",
+  "On-time %": "Delivered within promised minutes (delivered \u2264 promised). Note the promise itself differs: 15 min at night vs 10 min in the day, so night/day on-time is not a like-for-like service comparison.",
+  "Contribution margin / order": "Net revenue (goods margin on GMV after discount, plus delivery fee) minus rider cost, packaging and night store cost, divided by orders. Night store cost is charged for every night-enabled store-night since launch, including any store-nights with no orders (in this data all 896 enabled store-nights had at least 10 orders).",
+  "Refund rate": "Refunded GMV as a percentage of GMV.",
+  "Night repeat rate": "Of customers with at least one night order since launch, the share who placed two or more.",
+  "Experiment lift": "Night orders per assigned user in the free-delivery group versus control, since launch. Denominator is assigned users, not only buyers, so it captures conversion and frequency together."
+};
+function renderHero() {
+  const meta = DATA.meta || {};
+  if (meta.title) document.title = meta.title + " — Decision Dashboard";
+  const decision = meta.decision || meta.decision_headline || meta.headline;
+  if (decision) {
+    const el = $("#hero-decision");
+    el.innerHTML = "<strong>Decision:</strong> " + esc(decision);
+    el.hidden = false;
+  }
+  if (meta.launch_date) $("#fact-launch").textContent = fmtDate(meta.launch_date);
+  const cities = arr(DATA.city).map(c => c.city).filter(Boolean);
+  if (cities.length) $("#fact-cities").textContent = cities.length + " — " + cities.join(", ");
+  const bits = [];
+  if (meta.period) bits.push(String(meta.period));
+  if (meta.generated_at) bits.push("Data generated " + fmtDate(meta.generated_at));
+  if (meta.source) bits.push(String(meta.source));
+  $("#hero-meta").textContent = bits.length ? bits.join(" · ")
+    : "Cleaned, delivered orders only · timestamps in IST · see Methods at the foot of the page.";
+}
+function renderDefinitions() {
+  const defs = Object.assign({}, DEFAULT_DEFS);
+  const md = (DATA.meta || {}).definitions;
+  if (md && !Array.isArray(md)) Object.assign(defs, md);
+  if (Array.isArray(md)) md.forEach(d => { if (d && (d.term || d.label)) defs[d.term || d.label] = d.definition || d.value || ""; });
+  $("#definitions").innerHTML = '<dl class="def-grid">' + Object.entries(defs)
+    .map(([k, v]) => `<div class="def"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("") + "</dl>";
+}
+
+/* ---------------- KPI cards ---------------- */
+function kpiCard(label, value, sub, rose) {
+  return `<article class="kpi${rose ? " rose" : ""}"><div class="label">${esc(label)}</div>` +
+    `<div class="value">${esc(value)}</div><div class="sub">${sub || ""}</div></article>`;
+}
+function vsDay(night, day, fmt, lowerBetter) {
+  const n = num(night), d = num(day);
+  if (n === null || d === null) return "Day: " + fmt(day);
+  const better = lowerBetter ? n < d : n > d;
+  const cls = n === d ? "" : better ? "up" : "down";
+  return `Day: ${esc(fmt(day))} · <span class="${cls}">${n > d ? "▲" : n < d ? "▼" : "="} vs day</span>`;
+}
+function renderHeadlineKpis() {
+  const k = DATA.kpis || {};
+  $("#kpi-mode").textContent = "Since launch · night vs day";
+  if (!Object.keys(k).length) {
+    $("#kpi-grid").innerHTML = emptyState("Headline KPIs will appear here once data.json is generated.");
+    return;
+  }
+  $("#kpi-grid").innerHTML = [
+    kpiCard("Night orders", fmtInt(k.night_orders),
+      num(k.night_share_pct) !== null ? fmtPct(k.night_share_pct) + " of all orders since launch"
+        : "Day orders: " + fmtInt(k.day_orders), true),
+    kpiCard("Night AOV", fmtINR(k.night_aov), vsDay(k.night_aov, k.day_aov, v => fmtINR(v))),
+    kpiCard("Night margin / order", fmtINR(k.night_margin_per_order),
+      vsDay(k.night_margin_per_order, k.day_margin_per_order, v => fmtINR(v)), true),
+    kpiCard("Night on-time", fmtPct(k.night_ontime_pct),
+      vsDay(k.night_ontime_pct, k.day_ontime_pct, v => fmtPct(v))),
+    kpiCard("Night refund rate", fmtPct(k.night_refund_rate_pct, 2),
+      vsDay(k.night_refund_rate_pct, k.day_refund_rate_pct, v => fmtPct(v, 2), true)),
+    kpiCard("Night repeat rate", fmtPct(k.night_repeat_rate_pct), "Customers with 2+ night orders", true),
+    kpiCard("Net GMV (total)", fmtINR(k.net_gmv_total, { compact: true }),
+      num(k.net_gmv_total) !== null ? fmtINR(k.net_gmv_total, { decimals: 0 }) + " since launch" : "")
+  ].join("");
+}
+
+/* ---------------- filtering over aggregated cells ----------------
+   filters_data rows are aggregated cells. group may be 'all',
+   'free_delivery' or 'control': when "All customers" is chosen we use
+   the 'all' cells if they exist (never all + free + control, which
+   would double-count); a specific group uses only its own cells.
+   The same guard applies to any dimension carrying an 'all' roll-up. */
+const FILTER_DIMS = [
+  { id: "f-city", key: "city", allLabel: "All cities" },
+  { id: "f-band", key: "hour_band", allLabel: "All hour bands" },
+  { id: "f-week", key: "week_start", allLabel: "All weeks" },
+  { id: "f-group", key: "group", allLabel: "All customers" }
+];
+const GROUP_LABELS = { free_delivery: "Free delivery", control: "Control" };
+const isAll = v => String(v).trim().toLowerCase() === "all";
+function distinctValues(rows, key) {
+  const seen = [];
+  rows.forEach(r => { const v = r[key]; if (v !== undefined && v !== null && !isAll(v) && !seen.includes(String(v))) seen.push(String(v)); });
+  if (key === "week_start") seen.sort();
+  else if (key === "hour_band") seen.sort((a, b) => (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99) || a.localeCompare(b));
+  else seen.sort((a, b) => a.localeCompare(b));
+  return seen;
+}
+function optionLabel(key, v) {
+  if (key === "group") return GROUP_LABELS[v] || v;
+  if (key === "week_start") return fmtDate(v);
+  return v;
+}
+function initFilters() {
+  const rows = arr(DATA.filters_data);
+  const has = rows.length > 0;
+  FILTER_DIMS.forEach(dim => {
+    const sel = document.getElementById(dim.id);
+    sel.innerHTML = `<option value="all">${esc(dim.allLabel)}</option>` +
+      (has ? distinctValues(rows, dim.key).map(v =>
+        `<option value="${esc(v)}">${esc(optionLabel(dim.key, v))}</option>`).join("") : "");
+    sel.disabled = !has;
+    sel.addEventListener("change", applyFilters);
+  });
+  $("#f-reset").disabled = !has;
+  $("#f-reset").addEventListener("click", () => {
+    FILTER_DIMS.forEach(d => { document.getElementById(d.id).value = "all"; });
+    renderHeadlineKpis();
+    renderOverview(ALL_SEL);
+    $("#filter-status").innerHTML = has
+      ? "Showing <strong>headline KPIs</strong> (since launch). Pick a filter to recompute KPIs and overview charts for that exact slice."
+      : "";
+  });
+  if (!has) {
+    $("#filter-hint").textContent = "Filtering switches on when data.json includes aggregated filter cells; headline KPIs below are unaffected.";
+    $("#filter-status").textContent = "";
+  } else {
+    $("#filter-status").innerHTML = "Showing <strong>headline KPIs</strong> (since launch). Pick a filter to recompute KPIs and overview charts for that exact slice.";
+  }
+}
+function selectCells(sel) {
+  // filters_data holds every combination incl. 'all' roll-ups: exactly one
+  // row matches a selection, so distinct customers/repeat are exact.
+  return arr(DATA.filters_data).filter(r =>
+    FILTER_DIMS.every(d => String(r[d.key]) === String(sel[d.key])));
+}
+function cellFor(sel) {
+  const rows = selectCells(sel);
+  return rows.length === 1 ? rows[0] : null;
+}
+const ALL_SEL = { city: "all", hour_band: "all", week_start: "all", group: "all" };
+function currentSel() {
+  const sel = {};
+  FILTER_DIMS.forEach(d => { sel[d.key] = document.getElementById(d.id).value; });
+  return sel;
+}
+function applyFilters() {
+  const sel = currentSel();
+  if (FILTER_DIMS.every(d => isAll(sel[d.key]))) {
+    renderHeadlineKpis();
+    renderOverview(ALL_SEL);
+    $("#filter-status").innerHTML = "Showing <strong>headline KPIs</strong> (since launch). Pick a filter to recompute KPIs and overview charts for that exact slice.";
+    return;
+  }
+  const r = cellFor(sel);
+  const desc = FILTER_DIMS.filter(d => !isAll(sel[d.key]))
+    .map(d => optionLabel(d.key, sel[d.key])).join(" · ");
+  $("#kpi-mode").textContent = "Filtered slice — exact aggregated cell, since launch";
+  if (!r) {
+    $("#filter-status").innerHTML = `No aggregated cell matches <strong>${esc(desc)}</strong>. Try widening the filters.`;
+    return;
+  }
+  const pct = (a, b) => (b > 0 ? (a / b) * 100 : null);
+  $("#filter-status").innerHTML =
+    `Showing <strong>${esc(desc)}</strong> — ${fmtInt(r.orders)} orders. Overview charts below follow the same slice; experiment, data-quality and answer tabs stay at since-launch totals.`;
+  $("#kpi-grid").innerHTML = [
+    kpiCard("Orders", fmtInt(r.orders), esc(desc), true),
+    kpiCard("Net GMV", fmtINR(r.net_gmv, { compact: true }),
+      fmtINR(r.net_gmv, { decimals: 0 }) + " after refunds · gross " + fmtINR(r.gmv, { compact: true })),
+    kpiCard("AOV", r.orders ? fmtINR(r.gmv / r.orders) : "—", "GMV ÷ orders"),
+    kpiCard("Margin / order", r.orders ? fmtINR(r.margin_total / r.orders) : "—",
+      "Total margin " + fmtINR(r.margin_total, { compact: true }), true),
+    kpiCard("On-time", fmtPct(pct(r.ontime_orders, r.orders)), fmtInt(r.ontime_orders) + " on-time orders"),
+    kpiCard("Refund rate", fmtPct(pct(r.refund_gmv, r.gmv), 2), "Refunded " + fmtINR(r.refund_gmv, { compact: true })),
+    kpiCard("Repeat in slice", fmtPct(pct(r.repeat_customers, r.customers)),
+      fmtInt(r.repeat_customers) + " of " + fmtInt(r.customers) + " customers ordered 2+ times in this slice", true)
+  ].join("");
+  renderOverview(sel);
+}
+
+/* ---------------- SVG chart helpers ---------------- */
+function niceTicks(min, max, count) {
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min, step0 = span / (count || 4);
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || 10 * mag;
+  const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  return { lo, hi, ticks };
+}
+function legendHtml(items) {
+  return '<div class="legend">' + items.map(i =>
+    `<span><span class="sw" style="background:${i.color}"></span>${esc(i.name)}</span>`).join("") + "</div>";
+}
+function chartTable(headers, rows) {
+  return `<details class="chart-data"><summary>Data table</summary><div class="table-scroll"><table><thead><tr>` +
+    headers.map(h => `<th scope="col">${esc(h)}</th>`).join("") + "</tr></thead><tbody>" +
+    rows.map(r => "<tr>" + r.map((c, i) => i === 0 ? `<td>${esc(c)}</td>` : `<td>${esc(c)}</td>`).join("") + "</tr>").join("") +
+    "</tbody></table></div></details>";
+}
+
+/* Multi-series line chart. series: [{name,color,dashed,points:[{label,y}]}]
+   band: optional {labels, low:[], high:[]} drawn behind the lines. */
+function lineChart(el, cfg) {
+  const series = cfg.series.filter(s => s.points.some(p => num(p.y) !== null));
+  if (!series.length && !cfg.band) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
+  const labels = (series[0] ? series[0].points.map(p => p.label) : cfg.band.labels);
+  const allY = [];
+  series.forEach(s => s.points.forEach(p => { if (num(p.y) !== null) allY.push(num(p.y)); }));
+  if (cfg.band) { cfg.band.low.forEach(v => { if (num(v) !== null) allY.push(num(v)); });
+                  cfg.band.high.forEach(v => { if (num(v) !== null) allY.push(num(v)); }); }
+  if (!allY.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
+  const W = 640, H = 300, m = { t: 16, r: 18, b: 42, l: 58 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const zeroBase = cfg.zeroBase !== false;
+  const { lo, hi, ticks } = niceTicks(zeroBase ? Math.min(0, Math.min(...allY)) : Math.min(...allY),
+                                      Math.max(...allY), 4);
+  const x = i => m.l + (labels.length === 1 ? iw / 2 : (i / (labels.length - 1)) * iw);
+  const y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+  const fmt = cfg.yFmt || (v => fmtInt(v));
+  let svg = "";
+  ticks.forEach(t => {
+    svg += `<line class="${t === 0 ? "zero" : "grid"}" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>` +
+      `<text class="tick" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(fmt(t))}</text>`;
+  });
+  const step = Math.ceil(labels.length / 6);
+  labels.forEach((lab, i) => {
+    if (i % step === 0 || i === labels.length - 1)
+      svg += `<text class="tick" x="${x(i)}" y="${H - 14}" text-anchor="middle">${esc(lab)}</text>`;
+  });
+  if (cfg.band) {
+    const top = cfg.band.high.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean);
+    const bot = cfg.band.low.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean).reverse();
+    if (top.length && bot.length)
+      svg += `<polygon points="${top.concat(bot).join(" ")}" fill="${C.rose}" opacity="0.22"/>`;
+  }
+  series.forEach(s => {
+    const pts = s.points.map((p, i) => num(p.y) === null ? null : { cx: x(i), cy: y(num(p.y)), v: num(p.y) }).filter(Boolean);
+    if (pts.length > 1)
+      svg += `<polyline points="${pts.map(p => p.cx + "," + p.cy).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"${s.dashed ? ' stroke-dasharray="6 5"' : ""}/>`;
+    pts.forEach(p => { svg += `<circle cx="${p.cx}" cy="${p.cy}" r="3.6" fill="${s.color}"><title>${esc(s.name)}: ${esc(fmt(p.v))}</title></circle>`; });
+    if (pts.length && cfg.endLabels !== false) {
+      const last = pts[pts.length - 1];
+      svg += `<text class="val" x="${Math.min(last.cx, W - m.r - 2)}" y="${last.cy - 10}" text-anchor="end">${esc(fmt(last.v))}</text>`;
+    }
+  });
+  el.innerHTML = legendHtml(series.map(s => ({ name: s.name, color: s.color }))
+      .concat(cfg.band ? [{ name: cfg.band.name || "Uncertainty band", color: C.rose }] : [])) +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cfg.aria || cfg.title || "Line chart")}">${svg}</svg>` +
+    (cfg.table ? chartTable(cfg.table.headers, cfg.table.rows) : "");
+}
+
+/* Horizontal diverging bars — built for margin, where sign is the story. */
+function barChart(el, cfg) {
+  const rows = cfg.rows.filter(r => num(r.value) !== null);
+  if (!rows.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
+  const fmt = cfg.fmt || (v => fmtINR(v));
+  const W = 640, rowH = 44, m = { t: 8, r: 92, b: 8, l: 150 };
+  const H = m.t + m.b + rows.length * rowH, iw = W - m.l - m.r;
+  const vals = rows.map(r => num(r.value));
+  const { lo, hi } = niceTicks(Math.min(0, Math.min(...vals)), Math.max(0, Math.max(...vals)), 4);
+  const x = v => m.l + ((v - lo) / (hi - lo)) * iw;
+  let svg = `<line class="zero" x1="${x(0)}" x2="${x(0)}" y1="${m.t}" y2="${H - m.b}"/>`;
+  rows.forEach((r, i) => {
+    const v = num(r.value), cy = m.t + i * rowH + rowH / 2, bh = 24;
+    const bx = Math.min(x(0), x(v)), bw = Math.max(2, Math.abs(x(v) - x(0)));
+    const color = r.color || (v < 0 ? C.rose : C.teal);
+    svg += `<text class="cat" x="${m.l - 10}" y="${cy + 4}" text-anchor="end">${esc(r.label)}</text>` +
+      `<rect x="${bx}" y="${cy - bh / 2}" width="${bw}" height="${bh}" rx="5" fill="${color}"><title>${esc(r.label)}: ${esc(fmt(v))}</title></rect>` +
+      `<text class="val" x="${v < 0 ? bx - 8 : bx + bw + 8}" y="${cy + 4}" text-anchor="${v < 0 ? "end" : "start"}">${esc(fmt(v))}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cfg.aria || "Bar chart")}">${svg}</svg>` +
+    chartTable([cfg.labelHeader || "Group", cfg.valueHeader || "Value"],
+      rows.map(r => [r.label, fmt(num(r.value))]));
+}
+
+/* Waterfall: steps are signed components; a final step whose label reads
+   like a total (margin/total/contribution) is drawn as the total bar. */
+function waterfall(el, steps, aria) {
+  const rows = arr(steps).filter(s => s && num(s.value) !== null);
+  if (!rows.length) { el.innerHTML = emptyState("Waterfall will appear once margin components are in data.json."); return; }
+  const isTotalLabel = s => /total|contribution|margin per|net margin/i.test(String(s.label || ""));
+  const netIdx = rows.findIndex(s => /net revenue/i.test(String(s.label || "")));
+  const context = netIdx > 0 ? rows.slice(0, netIdx) : [];
+  const stepsUsed = netIdx > 0 ? rows.slice(netIdx) : rows;
+  let running = 0;
+  const bars = stepsUsed.map((s, i) => {
+    const v = num(s.value);
+    if (i === stepsUsed.length - 1 && stepsUsed.length > 1 && isTotalLabel(s))
+      return { label: s.label, from: 0, to: v, total: true, value: v };
+    const bar = { label: s.label, from: running, to: running + v, value: v };
+    running += v;
+    return bar;
+  });
+  if (!bars.some(b => b.total)) bars.push({ label: "Contribution / order", from: 0, to: running, total: true, value: running });
+  const W = 640, H = 320, m = { t: 30, r: 14, b: 64, l: 58 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const extremes = bars.flatMap(b => [b.from, b.to]).concat([0]);
+  const { lo, hi, ticks } = niceTicks(Math.min(...extremes), Math.max(...extremes), 4);
+  const y = v => m.t + ih - ((v - lo) / (hi - lo)) * ih;
+  const slot = iw / bars.length, bw = Math.min(74, slot * 0.62);
+  let svg = "";
+  ticks.forEach(t => {
+    svg += `<line class="${t === 0 ? "zero" : "grid"}" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>` +
+      `<text class="tick" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(fmtINR(t, { decimals: 0 }))}</text>`;
+  });
+  bars.forEach((b, i) => {
+    const cx = m.l + slot * i + slot / 2;
+    const top = y(Math.max(b.from, b.to)), height = Math.max(2, Math.abs(y(b.from) - y(b.to)));
+    const color = b.total ? C.plum : b.value < 0 ? C.rose : C.teal;
+    if (i > 0 && !b.total) {
+      const prev = bars[i - 1];
+      svg += `<line class="grid" x1="${m.l + slot * (i - 1) + slot / 2 + bw / 2}" x2="${cx - bw / 2}" y1="${y(prev.to)}" y2="${y(prev.to)}"/>`;
+    }
+    svg += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${height}" rx="5" fill="${color}"><title>${esc(b.label)}: ${esc(fmtINR(b.value))}</title></rect>` +
+      `<text class="val" x="${cx}" y="${top - 8}" text-anchor="middle">${esc((b.value > 0 && !b.total ? "+" : "") + fmtINR(b.value))}</text>`;
+    const words = String(b.label).split(" ");
+    let line1 = "", line2 = "";
+    words.forEach(w => { if ((line1 + " " + w).trim().length <= 14 && !line2) line1 = (line1 + " " + w).trim(); else line2 = (line2 + " " + w).trim(); });
+    svg += `<text class="tick" x="${cx}" y="${H - 38}" text-anchor="middle">${esc(line1)}</text>` +
+      (line2 ? `<text class="tick" x="${cx}" y="${H - 22}" text-anchor="middle">${esc(line2)}</text>` : "");
+  });
+  el.innerHTML = (context.length
+      ? `<p class="hint">${context.map(c => esc(c.label) + " " + esc(fmtINR(c.value))).join(" · ")} → net revenue below.</p>` : "") +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${svg}</svg>` +
+    chartTable(["Component", "₹ / order"],
+      context.concat(bars).map(b => [b.label, fmtINR(b.value)]));
+}
+
+/* ---------------- overview tables & charts (follow filters) ---------------- */
+function renderOverview(sel) {
+  sel = sel || ALL_SEL;
+  const hasCells = arr(DATA.filters_data).length > 0;
+  const at = (patch) => hasCells ? cellFor(Object.assign({}, sel, patch)) : null;
+  // Night vs day within the selected city/week/group (band filter ignored here)
+  const allR = at({ hour_band: "all" }), nightR = at({ hour_band: "00\u201304 Night" });
+  if (allR && nightR) {
+    const dayOrders = allR.orders - nightR.orders;
+    const rows = [
+      ["Orders", nightR.orders, dayOrders, fmtInt],
+      ["AOV", nightR.orders ? nightR.gmv / nightR.orders : null,
+              dayOrders ? (allR.gmv - nightR.gmv) / dayOrders : null, v => fmtINR(v)],
+      ["Margin / order", nightR.orders ? nightR.margin_total / nightR.orders : null,
+              dayOrders ? (allR.margin_total - nightR.margin_total) / dayOrders : null, v => fmtINR(v)],
+      ["On-time", nightR.orders ? 100 * nightR.ontime_orders / nightR.orders : null,
+              dayOrders ? 100 * (allR.ontime_orders - nightR.ontime_orders) / dayOrders : null, v => fmtPct(v)],
+      ["Refund rate", nightR.gmv ? 100 * nightR.refund_gmv / nightR.gmv : null,
+              (allR.gmv - nightR.gmv) ? 100 * (allR.refund_gmv - nightR.refund_gmv) / (allR.gmv - nightR.gmv) : null,
+              v => fmtPct(v, 2)]
+    ];
+    $("#compare-table").innerHTML =
+      `<div class="table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">Night</th><th scope="col">Day</th></tr></thead><tbody>` +
+      rows.map(r => `<tr><td>${esc(r[0])}</td><td class="${r[0].includes("Margin") ? signClass(r[1]) : ""}">${esc(r[3](r[1]))}</td><td>${esc(r[3](r[2]))}</td></tr>`).join("") +
+      "</tbody></table></div>" +
+      `<p class="hint" style="margin-top:12px">Night repeat rate: <strong>${esc(fmtPct(nightR.customers ? 100 * nightR.repeat_customers / nightR.customers : null))}</strong> of night customers in this slice ordered 2+ night orders. Night promise is 15 min vs 10 min in the day.</p>`;
+  }
+  // Weekly orders within selected city/group (band/week filters ignored for trend)
+  const weeks = distinctValues(arr(DATA.filters_data), "week_start");
+  const wkRows = weeks.map(w => {
+    const r = hasCells ? cellFor({ city: sel.city, hour_band: "all", week_start: w, group: sel.group }) : null;
+    return r ? { week_start: w, night_orders: r.night_orders, day_orders: r.orders - r.night_orders,
+                 night_gmv: r.night_gmv,
+                 night_margin: r.night_orders ? r.night_margin_total / r.night_orders : null,
+                 ontime: r.night_orders ? 100 * r.night_ontime_orders / r.night_orders : null } : null;
+  }).filter(Boolean);
+  lineChart($("#chart-weekly"), {
+    title: "Weekly night and day orders", empty: "Weekly trend will appear once weekly data is in data.json.",
+    aria: "Line chart of weekly night orders versus day orders",
+    series: [
+      { name: "Night orders", color: C.roseDark, points: wkRows.map(w => ({ label: fmtDate(w.week_start), y: w.night_orders })) },
+      { name: "Day orders", color: C.teal, points: wkRows.map(w => ({ label: fmtDate(w.week_start), y: w.day_orders })) }
+    ],
+    table: { headers: ["Week starting", "Night orders", "Day orders", "Night GMV", "Night margin / order", "Night on-time"],
+      rows: wkRows.map(w => [fmtDate(w.week_start), fmtInt(w.night_orders), fmtInt(w.day_orders),
+        fmtINR(w.night_gmv, { compact: true }), fmtINR(w.night_margin), fmtPct(w.ontime)]) }
+  });
+  // City night margin within selected week/group
+  const cities = distinctValues(arr(DATA.filters_data), "city");
+  const cityRows = cities.map(c => {
+    const r = hasCells ? cellFor({ city: c, hour_band: "00\u201304 Night", week_start: sel.week_start, group: sel.group }) : null;
+    const all = hasCells ? cellFor({ city: c, hour_band: "all", week_start: sel.week_start, group: sel.group }) : null;
+    return (r && all) ? { city: c, night: r, all } : null;
+  }).filter(Boolean);
+  barChart($("#chart-city-margin"), {
+    aria: "Bar chart of contribution margin per night order by city, worst first",
+    empty: "City margins will appear once city data is in data.json.",
+    labelHeader: "City", valueHeader: "Night margin / order",
+    rows: cityRows.slice()
+      .sort((a, b) => (a.night.margin_total / a.night.orders) - (b.night.margin_total / b.night.orders))
+      .map(x => ({ label: x.city, value: x.night.orders ? x.night.margin_total / x.night.orders : null }))
+  });
+  // Hour-band margin within selected city/week/group
+  const bands = distinctValues(arr(DATA.filters_data), "hour_band");
+  barChart($("#chart-hour-margin"), {
+    aria: "Bar chart of contribution margin per order by hour band",
+    empty: "Hour-band margins will appear once hour-band data is in data.json.",
+    labelHeader: "Hour band", valueHeader: "Margin / order",
+    rows: bands.map(b => {
+      const r = hasCells ? cellFor({ city: sel.city, hour_band: b, week_start: sel.week_start, group: sel.group }) : null;
+      return { label: b, value: r && r.orders ? r.margin_total / r.orders : null };
+    })
+  });
+  // City detail + drill-down
+  $("#city-table").innerHTML = cityRows.length
+    ? `<table><caption>Since launch, following the week/group filters. Click a city to drill into it.</caption>
+       <thead><tr><th scope="col">City</th><th scope="col">Orders</th><th scope="col">Night orders</th><th scope="col">Net GMV</th>
+       <th scope="col">Night AOV</th><th scope="col">Night margin / order</th><th scope="col">Day margin / order</th>
+       <th scope="col">Night on-time</th><th scope="col">Night refund rate</th></tr></thead><tbody>` +
+      cityRows.map(x => {
+        const n = x.night, a = x.all, dayOrders = a.orders - n.orders;
+        return `<tr><td><button type="button" class="city-link" data-city="${esc(x.city)}">${esc(x.city)}</button></td>
+        <td>${fmtInt(a.orders)}</td><td>${fmtInt(n.orders)}</td>
+        <td>${fmtINR(a.net_gmv, { compact: true })}</td><td>${fmtINR(n.orders ? n.gmv / n.orders : null)}</td>
+        <td class="${signClass(n.orders ? n.margin_total / n.orders : null)}">${fmtINR(n.orders ? n.margin_total / n.orders : null)}</td>
+        <td class="${signClass(dayOrders ? (a.margin_total - n.margin_total) / dayOrders : null)}">${fmtINR(dayOrders ? (a.margin_total - n.margin_total) / dayOrders : null)}</td>
+        <td>${fmtPct(n.orders ? 100 * n.ontime_orders / n.orders : null)}</td>
+        <td>${fmtPct(n.gmv ? 100 * n.refund_gmv / n.gmv : null, 2)}</td></tr>`;
+      }).join("") + "</tbody></table>"
+    : emptyState("City table will appear once city data is in data.json.");
+  $$("#city-table .city-link").forEach(btn => btn.addEventListener("click", () => {
+    document.getElementById("f-city").value = btn.dataset.city;
+    applyFilters();
+    document.querySelector(".filter-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+}
+
+/* ---------------- CFO simulator ----------------
+   margin/order = goodsMarginRate × (AOV×(1+uplift) − discount)
+                  + delivery fee − rider − packaging
+                  − store cost per night ÷ orders per store-night
+   Break-even orders/store-night solves margin/order = 0 for volume. */
+function simDefaults() {
+  const d = DATA.simulator_defaults || {};
+  const rate = num(d.gross_margin_on_goods) ?? num(d.gross_margin_rate) ?? num(d.gm_rate) ??
+    (num(d.gross_margin_pct) !== null ? num(d.gross_margin_pct) / 100 : 0.22);
+  return {
+    ordersPerStoreNight: num(d.night_orders_per_store_night),
+    avgGmv: num(d.avg_gmv), avgDiscount: num(d.avg_discount) ?? 0,
+    deliveryFee: num(d.delivery_fee) ?? 0, riderCost: num(d.rider_cost) ?? 0,
+    packaging: num(d.packaging) ?? 0, storeCost: num(d.store_cost) ?? 0,
+    activeStores: num(d.active_stores) ?? 1, nights: num(d.nights) ?? 1,
+    repeatRate: num(d.repeat_rate), goodsRate: rate
+  };
+}
+function renderSimulator() {
+  const d = simDefaults();
+  const controlsEl = $("#sim-controls"), resultsEl = $("#sim-results");
+  if (d.avgGmv === null || d.ordersPerStoreNight === null) {
+    controlsEl.innerHTML = emptyState("Simulator switches on once simulator defaults (average GMV, orders per store-night, costs) are in data.json.");
+    resultsEl.innerHTML = "";
+    $("#sim-assumptions").innerHTML = "";
+    return;
+  }
+  const sliders = [
+    { id: "fee", label: "Delivery fee charged", min: 0, max: 80, step: 0.01, value: d.deliveryFee, fmt: v => fmtINR(v, { decimals: 2 }) },
+    { id: "uplift", label: "Minimum-basket AOV uplift", min: 0, max: 50, step: 1, value: 0, fmt: v => "+" + v + "% AOV" },
+    { id: "rider", label: "Rider cost / order", min: 0, max: Math.max(120, Math.ceil(d.riderCost * 2)), step: 1, value: Math.round(d.riderCost), fmt: v => fmtINR(v, { decimals: 0 }) },
+    { id: "stores", label: "Active night stores", min: 1, max: Math.max(50, Math.ceil(d.activeStores * 3)), step: 1, value: Math.round(d.activeStores), fmt: v => fmtInt(v) + " stores" }
+  ];
+  controlsEl.innerHTML = sliders.map(s => `
+    <div class="sim-control">
+      <label for="sim-${s.id}">${esc(s.label)} <output id="sim-${s.id}-out" for="sim-${s.id}"></output></label>
+      <input type="range" id="sim-${s.id}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}">
+      <div class="range-note"><span>${esc(s.fmt(s.min))}</span><span>${esc(s.fmt(s.max))}</span></div>
+    </div>`).join("");
+  $("#sim-assumptions").innerHTML = `<ul>
+    <li>Starting point from data: AOV ${fmtINR(d.avgGmv)}, average discount ${fmtINR(d.avgDiscount)},
+      packaging ${fmtINR(d.packaging)}/order, night store cost ${fmtINR(d.storeCost, { decimals: 0 })}/store-night,
+      ${fmtNum(d.ordersPerStoreNight, 1)} night orders per store-night, ${fmtInt(d.nights)} nights in the horizon${d.repeatRate !== null ? `, repeat rate ${fmtPct(d.repeatRate <= 1 ? d.repeatRate * 100 : d.repeatRate)}` : ""}.</li>
+    <li>Goods margin is ${(d.goodsRate * 100).toFixed(0)}% of (GMV after the AOV uplift, minus the average discount, held fixed).</li>
+    <li>Margin/order = goods margin + delivery fee − rider cost − packaging − store cost ÷ orders per store-night.
+      Total = margin/order × orders per store-night × active stores × nights.</li>
+    <li>Break-even orders/store-night = store cost ÷ contribution per order before store cost.
+      If that contribution is zero or negative, no volume breaks even — price or cost must move first.</li>
+    <li>Total nightly demand is held at today's level; changing active stores redistributes the same demand across fewer/more stores. Not modelled: demand response. A higher fee or minimum basket may cut order volume; the experiment tab is the evidence for how much.</li>
+  </ul>`;
+  function update() {
+    const v = {};
+    sliders.forEach(s => {
+      v[s.id] = Number(document.getElementById("sim-" + s.id).value);
+      document.getElementById("sim-" + s.id + "-out").textContent = s.fmt(v[s.id]);
+    });
+    const aov = d.avgGmv * (1 + v.uplift / 100);
+    const beforeStore = d.goodsRate * (aov - d.avgDiscount) + v.fee - v.rider - d.packaging;
+    // Total nightly demand is held fixed at today's level; changing active
+    // stores redistributes it, so fewer stores = more orders per store-night.
+    const demandPerNight = d.ordersPerStoreNight * d.activeStores;
+    const ordersPerStoreNight = v.stores > 0 ? demandPerNight / v.stores : 0;
+    const storePerOrder = ordersPerStoreNight > 0 ? d.storeCost / ordersPerStoreNight : 0;
+    const margin = beforeStore - storePerOrder;
+    const totalOrders = demandPerNight * d.nights;
+    const total = margin * totalOrders;
+    const breakEven = beforeStore > 0 ? d.storeCost / beforeStore : null;
+    const gap = breakEven !== null ? breakEven - ordersPerStoreNight : null;
+    resultsEl.innerHTML = `
+      <div class="sim-result hero-result"><div class="label">Contribution margin / night order</div>
+        <div class="value">${fmtINR(margin)}</div>
+        <div class="sub">At AOV ${fmtINR(aov)} · store cost ${fmtINR(storePerOrder)}/order at ${fmtNum(ordersPerStoreNight, 1)} orders/store-night</div></div>
+      <div class="sim-result"><div class="label">Total contribution</div>
+        <div class="value ${signClass(total)}">${fmtINR(total, { compact: true })}</div>
+        <div class="sub">${fmtInt(totalOrders)} night orders · ${fmtInt(v.stores)} stores × ${fmtInt(d.nights)} nights</div></div>
+      <div class="sim-result"><div class="label">Break-even volume</div>
+        <div class="value">${breakEven !== null ? fmtNum(breakEven, 1) + " orders" : "No break-even"}</div>
+        <div class="sub">${breakEven !== null
+          ? `per store-night — ${gap > 0 ? fmtNum(gap, 1) + " more than this scenario\u2019s volume" : fmtNum(Math.abs(gap), 1) + " of headroom at this scenario\u2019s volume"}`
+          : "Per-order contribution before store cost is " + fmtINR(beforeStore) + "; volume alone cannot fix that."}</div></div>`;
+  }
+  sliders.forEach(s => document.getElementById("sim-" + s.id).addEventListener("input", update));
+  update();
+}
+
+/* ---------------- experiment ---------------- */
+function groupRow(groups, key) {
+  return groups.find(g => String(g.group).toLowerCase().includes(key)) || {};
+}
+function renderExperiment() {
+  const exp = DATA.experiment || {};
+  const groups = arr(exp.groups);
+  const free = groupRow(groups, "free"), control = groupRow(groups, "control");
+  const lift = num(exp.lift_pct), p = num(exp.p_value);
+  const ciLo = num(exp.ci_low_pct) ?? num(exp.lift_ci_low_pct), ciHi = num(exp.ci_high_pct) ?? num(exp.lift_ci_high_pct);
+  if (!groups.length && lift === null) {
+    $("#experiment-summary").innerHTML = `<div class="panel">${emptyState("Experiment readout will appear once experiment data is in data.json.")}</div>`;
+    $("#experiment-table").innerHTML = "";
+    lineChart($("#chart-exp-weekly"), { series: [], empty: "Weekly experiment lift will appear once weekly experiment data is in data.json." });
+    return;
+  }
+  const significant = (p !== null && p < 0.05) || (ciLo !== null && ciHi !== null && (ciLo > 0 || ciHi < 0));
+  const marginFree = num(free.margin_per_user), marginControl = num(control.margin_per_user);
+  const marginDiff = marginFree !== null && marginControl !== null ? marginFree - marginControl : null;
+  $("#experiment-summary").innerHTML = `
+    <div class="callout${marginDiff !== null && marginDiff < 0 ? " rose" : ""}">
+      <h3>Free delivery ${lift === null ? "" : (lift >= 0 ? "lifted" : "reduced")} night orders per assigned user by
+        <span class="big">${esc(fmtSignedPct(lift))}</span></h3>
+      <p>${significant
+        ? "The lift is statistically distinguishable from zero at the 5% level."
+        : "On current data the lift is not statistically distinguishable from zero — treat the point estimate with care."}
+        ${marginDiff !== null
+          ? `But margin per assigned user moved <strong>${esc(fmtINR(marginDiff))}</strong> (${fmtINR(marginFree)} free vs ${fmtINR(marginControl)} control) — volume and profit are different questions, and the simulator shows what fee or basket size closes the gap.`
+          : ""}</p>
+      <div class="stat-row">
+        <div class="stat"><div class="label">Lift</div><div class="value">${esc(fmtSignedPct(lift))}</div></div>
+        <div class="stat"><div class="label">95% CI</div><div class="value">${ciLo !== null && ciHi !== null ? esc(fmtSignedPct(ciLo) + " to " + fmtSignedPct(ciHi)) : "—"}</div></div>
+        <div class="stat"><div class="label">p-value</div><div class="value">${p === null ? "—" : p < 0.001 ? "&lt;0.001" : p.toFixed(3)}</div></div>
+        <div class="stat"><div class="label">Orders / user (free vs control)</div>
+          <div class="value">${esc(fmtNum(free.night_orders_per_user, 3))} vs ${esc(fmtNum(control.night_orders_per_user, 3))}</div></div>
+      </div>
+    </div>`;
+  const eff = exp.effects || {};
+  const effLine = (label, e, fmt) => e
+    ? `<li><strong>${esc(label)}:</strong> ${esc(fmt(e.diff))} (95% CI ${esc(fmt(e.ci_low))} to ${esc(fmt(e.ci_high))}, p = ${e.p_value < 0.001 ? "&lt;0.001" : num(e.p_value).toFixed(3)})</li>` : "";
+  const effHtml = [effLine("Conversion difference", eff.conversion_pp, v => fmtNum(v, 2) + " pp"),
+                   effLine("AOV difference", eff.aov_per_order, v => fmtINR(v)),
+                   effLine("Margin / assigned user difference", eff.margin_per_user, v => fmtINR(v)),
+                   effLine("Variable margin / assigned user difference", eff.variable_margin_per_user, v => fmtINR(v))]
+    .filter(Boolean).join("");
+  if (effHtml) $("#experiment-summary").innerHTML +=
+    `<div class="panel"><h3>Effect sizes with uncertainty (free \u2212 control)</h3><ul class="effect-list">${effHtml}</ul>` +
+    `<p class="hint">Orders/converter is descriptive only (it conditions on buying). AOV is per order; margin/user is the causal per-assigned-user view.</p></div>`;
+  const metrics = [
+    ["Assigned users", "assigned_users", fmtInt],
+    ["Converters (≥1 night order)", "converters", fmtInt],
+    ["Conversion", "conversion_pct", v => fmtPct(v)],
+    ["Night orders / assigned user", "night_orders_per_user", v => fmtNum(v, 3)],
+    ["AOV", "aov", v => fmtINR(v)],
+    ["Orders / converter (descriptive)", "orders_per_converter", v => fmtNum(v, 3)],
+    ["Margin / order", "margin_per_order", v => fmtINR(v)],
+    ["Margin / assigned user", "margin_per_user", v => fmtINR(v)],
+    ["Variable margin / assigned user", "variable_margin_per_user", v => fmtINR(v)]
+  ];
+  $("#experiment-table").innerHTML = groups.length
+    ? `<table><thead><tr><th scope="col">Metric</th><th scope="col">Free delivery</th><th scope="col">Control</th></tr></thead><tbody>` +
+      metrics.map(m => `<tr><td>${esc(m[0])}</td><td>${esc(m[2](free[m[1]]))}</td><td>${esc(m[2](control[m[1]]))}</td></tr>`).join("") +
+      "</tbody></table>"
+    : emptyState("Group table will appear once experiment groups are in data.json.");
+  const wk = arr(exp.weekly);
+  lineChart($("#chart-exp-weekly"), {
+    title: "Weekly night orders per assigned user by group",
+    aria: "Line chart of weekly night orders per assigned user, free delivery versus control",
+    empty: "Weekly experiment data will appear once it is in data.json.",
+    yFmt: v => fmtNum(v, 2),
+    series: [
+      { name: "Free delivery", color: C.roseDark, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.free_orders_per_user })) },
+      { name: "Control", color: C.teal, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.control_orders_per_user })) }
+    ],
+    table: { headers: ["Week starting", "Free / user", "Control / user", "Lift"],
+      rows: wk.map(w => [fmtDate(w.week_start), fmtNum(w.free_orders_per_user, 3),
+        fmtNum(w.control_orders_per_user, 3), fmtSignedPct(w.lift_pct)]) }
+  });
+}
+
+/* ---------------- data quality & answers ---------------- */
+function renderDq() {
+  const dq = arr(DATA.dq);
+  $("#dq-table").innerHTML = dq.length
+    ? `<table><thead><tr><th scope="col">Issue found</th><th scope="col">Rows affected</th><th scope="col">Fix applied</th></tr></thead><tbody>` +
+      dq.map(d => `<tr><td><strong>${esc(d.issue)}</strong></td><td>${fmtInt(d.rows)}</td><td style="text-align:left">${esc(d.fix)}</td></tr>`).join("") +
+      "</tbody></table>"
+    : emptyState("Data-quality log will appear once it is in data.json.");
+}
+/* Answers may arrive as the contracted list [{n,question,answer,detail}]
+   or as a dict {q1_...: value, ...} — render either faithfully. */
+const ANSWER_QUESTIONS = {
+  q1: "How many delivered orders are there after cleaning (all 16 weeks)?",
+  q2: "What is the net GMV (GMV minus refunds) by city since launch? Rank the cities.",
+  q3: "What share of orders since launch are night orders (%)?",
+  q4: "What is the average order value (GMV) of night orders and of day orders since launch?",
+  q5: "What is the on-time % for night and for day orders since launch?",
+  q6: "What is the contribution margin per order for night and for day orders since launch?",
+  q7: "Which city has the most negative contribution margin per night order?",
+  q8: "What is the night repeat rate?",
+  q9: "What is the refund rate (refunded GMV as % of GMV) for night and for day orders since launch?",
+  q10: "How many duplicate order rows were removed?",
+  q11: "How many raw rows have timestamps stamped in UTC?",
+  q12: "Experiment: night orders per assigned user, free delivery vs control, and % lift?"
+};
+function formatAnswerValue(key, value) {
+  const k = String(key).toLowerCase();
+  if (value === null || value === undefined) return "—";
+  if (Array.isArray(value)) return value.map(v => formatAnswerValue(key, v)).join("; ");
+  if (typeof value === "object") {
+    return Object.entries(value).map(([kk, vv]) =>
+      `${kk.replace(/_/g, " ")}: ${formatAnswerValue(kk, vv)}`).join(" · ");
+  }
+  if (typeof value === "number") {
+    if (/pct|percent|share|rate/.test(k) && !/per_user|customers/.test(k)) return fmtPct(value, 2);
+    if (/gmv|margin|aov|revenue|fee|cost|value/.test(k) && !/per_user/.test(k))
+      return Math.abs(value) >= 100000 ? fmtINR(value, { compact: true }) + " (" + fmtINR(value, { decimals: 0 }) + ")" : fmtINR(value);
+    if (/per_user|lift/.test(k)) return /lift/.test(k) ? fmtSignedPct(value) : fmtNum(value, 4);
+    return Number.isInteger(value) ? fmtInt(value) : fmtNum(value, 2);
+  }
+  return String(value);
+}
+function normaliseAnswers() {
+  if (Array.isArray(DATA.answers)) return DATA.answers;
+  if (DATA.answers && typeof DATA.answers === "object") {
+    return Object.entries(DATA.answers).map(([key, value]) => {
+      const m = key.match(/^q(\d+)/i);
+      const n = m ? Number(m[1]) : key;
+      return { n, question: ANSWER_QUESTIONS["q" + n] || key.replace(/_/g, " "),
+        answer: formatAnswerValue(key, value) };
+    });
+  }
+  return [];
+}
+function renderAnswers() {
+  const answers = normaliseAnswers().slice().sort((a, b) => (num(a.n) || 0) - (num(b.n) || 0));
+  $("#answers-table").innerHTML = answers.length
+    ? `<table><thead><tr><th scope="col">#</th><th scope="col">Question</th><th scope="col">Answer</th></tr></thead><tbody>` +
+      answers.map(a => `<tr><td><span class="badge">${esc(a.n)}</span></td>
+        <td style="text-align:left">${esc(a.question)}</td>
+        <td style="text-align:left"><strong>${esc(a.answer)}</strong>${a.detail ? `<span class="detail">${esc(a.detail)}</span>` : ""}</td></tr>`).join("") +
+      "</tbody></table>"
+    : emptyState("The 12 answers will appear here once they are in data.json.");
+}
+
+/* ---------------- bonus: forecast, halo, ask ---------------- */
+function renderBonus() {
+  const fc = arr(DATA.forecast);
+  lineChart($("#chart-forecast"), {
+    title: "Night orders: actual vs forecast",
+    aria: "Line chart of actual night orders against forecast with uncertainty band",
+    empty: "Forecast will appear once forecast data is in data.json.",
+    series: [
+      { name: "Actual", color: C.deep, points: fc.map(f => ({ label: fmtDate(f.week_start), y: f.actual })) },
+      { name: "Forecast", color: C.roseDark, dashed: true, points: fc.map(f => ({ label: fmtDate(f.week_start), y: f.forecast })) }
+    ],
+    band: fc.some(f => num(f.low) !== null && num(f.high) !== null)
+      ? { name: "Forecast band", labels: fc.map(f => fmtDate(f.week_start)),
+          low: fc.map(f => f.low), high: fc.map(f => f.high) } : null,
+    table: { headers: ["Week starting", "Actual", "Forecast", "Band low", "Band high"],
+      rows: fc.map(f => [fmtDate(f.week_start), fmtInt(f.actual), fmtInt(f.forecast), fmtInt(f.low), fmtInt(f.high)]) }
+  });
+  const halo = DATA.halo || {};
+  const rows = arr(halo.rows);
+  $("#halo-body").innerHTML =
+    (halo.summary ? `<p style="margin-bottom:14px">${esc(halo.summary)}</p>` : "") +
+    (rows.length
+      ? `<div class="table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">Free</th><th scope="col">Control</th><th scope="col">Difference</th><th scope="col">95% CI</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td>${esc(r.metric)}</td><td>${esc(r.free)}</td><td>${esc(r.control)}</td>
+          <td class="${signClass(r.diff)}">${esc(r.diff)}</td>
+          <td>${num(r.ci_low) !== null && num(r.ci_high) !== null ? esc(fmtNum(r.ci_low) + " to " + fmtNum(r.ci_high)) : "—"}</td></tr>`).join("") +
+        "</tbody></table></div>"
+      : emptyState("Halo analysis will appear once it is in data.json."));
+}
+
+/* Rule-based ask-the-data: answers only from metrics present in DATA.
+   Each rule returns {text, src} or null; unknown questions get an
+   honest list of what can be answered. No number is ever invented. */
+function askData(raw) {
+  const q = " " + String(raw || "").toLowerCase().replace(/[^a-z0-9% ]/g, " ") + " ";
+  const k = DATA.kpis || {}, exp = DATA.experiment || {};
+  const groups = arr(exp.groups), free = groupRow(groups, "free"), control = groupRow(groups, "control");
+  const has = (...vals) => vals.every(v => num(v) !== null);
+  const cityMatch = arr(DATA.city).find(c => c.city && q.includes(String(c.city).toLowerCase()));
+  const bandMatch = arr(DATA.hour_band).find(b => b.band && q.includes(String(b.band).toLowerCase()));
+  const rules = [
+    [/which city.*(lose|loss|worst|negative|margin)|worst city|most negative/, () => {
+      const cs = arr(DATA.city).filter(c => num(c.night_margin_per_order) !== null);
+      if (!cs.length) return null;
+      const worst = cs.reduce((a, b) => num(a.night_margin_per_order) < num(b.night_margin_per_order) ? a : b);
+      const best = cs.reduce((a, b) => num(a.night_margin_per_order) > num(b.night_margin_per_order) ? a : b);
+      return { text: `${worst.city} has the weakest night economics at ${fmtINR(worst.night_margin_per_order)} contribution margin per night order. The strongest is ${best.city} at ${fmtINR(best.night_margin_per_order)}.`,
+        src: "City table, since launch" };
+    }],
+    [/best city|highest.*(gmv|revenue|sales)|city.*(gmv|rank)/, () => {
+      const cs = arr(DATA.city).filter(c => num(c.net_gmv) !== null).sort((a, b) => num(b.net_gmv) - num(a.net_gmv));
+      if (!cs.length) return null;
+      return { text: "Net GMV since launch, ranked: " + cs.map(c => `${c.city} ${fmtINR(c.net_gmv, { compact: true })}`).join(" · ") + ".",
+        src: "City table, since launch" };
+    }],
+    [/experiment|free delivery|lift|control/, () => {
+      if (!has(exp.lift_pct)) return null;
+      const lo = num(exp.ci_low_pct) ?? num(exp.lift_ci_low_pct), hi = num(exp.ci_high_pct) ?? num(exp.lift_ci_high_pct);
+      return { text: `Free delivery lifted night orders per assigned user by ${fmtSignedPct(exp.lift_pct)}` +
+        (lo !== null && hi !== null ? ` (95% CI ${fmtSignedPct(lo)} to ${fmtSignedPct(hi)}` : "") +
+        (has(exp.p_value) ? `, p = ${num(exp.p_value) < 0.001 ? "<0.001" : num(exp.p_value).toFixed(3)}` : "") +
+        (lo !== null && hi !== null ? ")" : "") +
+        `. That is ${fmtNum(free.night_orders_per_user, 3)} orders/user free vs ${fmtNum(control.night_orders_per_user, 3)} control` +
+        (has(free.margin_per_user, control.margin_per_user)
+          ? `, while margin per assigned user was ${fmtINR(free.margin_per_user)} free vs ${fmtINR(control.margin_per_user)} control.` : "."),
+        src: "Experiment readout, since launch" };
+    }],
+    [/margin|profit|lose|loss|earn/, () => {
+      if (!has(k.night_margin_per_order)) return null;
+      return { text: `A night order contributes ${fmtINR(k.night_margin_per_order)} on average since launch, versus ${fmtINR(k.day_margin_per_order)} for a day order. The Unit economics tab shows the waterfall and what fee, basket or volume would change it.`,
+        src: "Headline KPIs, since launch" };
+    }],
+    [/aov|average order|basket/, () => has(k.night_aov)
+      ? { text: `Night AOV is ${fmtINR(k.night_aov)} versus ${fmtINR(k.day_aov)} in the day.`, src: "Headline KPIs, since launch" } : null],
+    [/share|how many.*night|night orders/, () => has(k.night_orders)
+      ? { text: `There were ${fmtInt(k.night_orders)} night orders since launch${has(k.night_share_pct) ? `, ${fmtPct(k.night_share_pct)} of all orders` : ""} (day: ${fmtInt(k.day_orders)}).`,
+          src: "Headline KPIs, since launch" } : null],
+    [/on.?time|late|promise|delivery time/, () => has(k.night_ontime_pct)
+      ? { text: `Night on-time is ${fmtPct(k.night_ontime_pct)} versus ${fmtPct(k.day_ontime_pct)} for day orders.`, src: "Headline KPIs, since launch" } : null],
+    [/refund/, () => has(k.night_refund_rate_pct)
+      ? { text: `Refund rate is ${fmtPct(k.night_refund_rate_pct, 2)} of GMV at night versus ${fmtPct(k.day_refund_rate_pct, 2)} in the day.`, src: "Headline KPIs, since launch" } : null],
+    [/repeat|loyal|come back|again/, () => has(k.night_repeat_rate_pct)
+      ? { text: `${fmtPct(k.night_repeat_rate_pct)} of customers with a night order since launch placed two or more night orders.`, src: "Headline KPIs, since launch" } : null],
+    [/gmv|revenue|sales total/, () => has(k.net_gmv_total)
+      ? { text: `Net GMV (after refunds) since launch is ${fmtINR(k.net_gmv_total, { compact: true })} (${fmtINR(k.net_gmv_total, { decimals: 0 })}).`, src: "Headline KPIs, since launch" } : null],
+    [/hour|peak|busiest|when/, () => {
+      const bs = arr(DATA.hour_band).filter(b => num(b.orders) !== null);
+      if (!bs.length) return null;
+      const peak = bs.reduce((a, b) => num(a.orders) > num(b.orders) ? a : b);
+      const bestMargin = arr(DATA.hour_band).filter(b => num(b.margin_per_order) !== null)
+        .reduce((a, b) => (!a || num(b.margin_per_order) > num(a.margin_per_order)) ? b : a, null);
+      return { text: `The busiest band is ${peak.band} with ${fmtInt(peak.orders)} orders (AOV ${fmtINR(peak.aov)}, margin ${fmtINR(peak.margin_per_order)}/order)` +
+        (bestMargin ? `. The best margin per order is in ${bestMargin.band} at ${fmtINR(bestMargin.margin_per_order)}.` : "."),
+        src: "Hour-band table" };
+    }],
+    [/forecast|next week|future|predict/, () => {
+      const fc = arr(DATA.forecast).filter(f => num(f.forecast) !== null);
+      if (!fc.length) return null;
+      return { text: "Forecast night orders by week: " + fc.map(f =>
+          `${fmtDate(f.week_start)}: ${fmtInt(f.forecast)}` +
+          (has(f.low, f.high) ? ` (${fmtInt(f.low)}\u2013${fmtInt(f.high)})` : "")).join(" \u00b7 ") +
+        ". Bands are 80% intervals; the model was chosen by backtest MAPE.",
+        src: "Forecast, Bonus tab" };
+    }],
+    [/halo|daytime effect|spillover/, () => {
+      const rows = arr((DATA.halo || {}).rows);
+      const did = rows[rows.length - 1];
+      if (!did) return null;
+      return { text: `Difference-in-differences daytime halo is ${fmtNum(did.diff, 4)} extra day orders per assigned user (95% CI ${fmtNum(did.ci_low, 4)} to ${fmtNum(did.ci_high, 4)}, p = ${num(did.p_value).toFixed(3)}) \u2014 directionally positive, not statistically significant, so no proven halo subsidises night losses.`,
+        src: "Halo analysis, Bonus tab" };
+    }],
+    [/data quality|duplicate|utc|dirty|clean|test order/, () => {
+      const dq = arr(DATA.dq);
+      if (!dq.length) return null;
+      const top = dq.slice().sort((a, b) => num(b.rows) - num(a.rows)).slice(0, 4);
+      return { text: "Biggest issues fixed before analysis: " +
+        top.map(d => `${String(d.issue).split(" (")[0]} (${fmtInt(d.rows)} rows)`).join("; ") +
+        ". Full ledger with fixes is on the Data quality tab.",
+        src: "Data-quality log" };
+    }],
+    [/decision|recommend|should we|keep|shut|close/, () => {
+      const decision = (DATA.meta || {}).decision || (DATA.meta || {}).decision_headline;
+      return decision ? { text: String(decision), src: "Decision headline" } : null;
+    }]
+  ];
+  if (cityMatch) return { text: `${cityMatch.city}: ${fmtInt(cityMatch.night_orders)} night orders of ${fmtInt(cityMatch.orders)} total, net GMV ${fmtINR(cityMatch.net_gmv, { compact: true })}, night AOV ${fmtINR(cityMatch.night_aov)}, night margin ${fmtINR(cityMatch.night_margin_per_order)}/order (day ${fmtINR(cityMatch.day_margin_per_order)}), night on-time ${fmtPct(cityMatch.ontime_night_pct)}, night refund rate ${fmtPct(cityMatch.refund_night_pct, 2)}.`,
+    src: "City table, since launch" };
+  if (bandMatch) return { text: `${bandMatch.band}: ${fmtInt(bandMatch.orders)} orders, GMV ${fmtINR(bandMatch.gmv, { compact: true })}, AOV ${fmtINR(bandMatch.aov)}, margin ${fmtINR(bandMatch.margin_per_order)}/order, on-time ${fmtPct(bandMatch.ontime_pct)}.`,
+    src: "Hour-band table" };
+  for (const [pattern, fn] of rules) {
+    if (pattern.test(q)) {
+      const out = fn();
+      if (out) return out;
+      return { text: "That metric is not in data.json yet, so I will not guess. It will answer here as soon as the data lands.", src: "Ask the data" };
+    }
+  }
+  return { text: "I can only answer from the metrics in data.json. Try asking about night margin, AOV, on-time, refunds, repeat rate, the free-delivery lift, a city by name, the busiest hour band, the forecast, or data quality.",
+    src: "Ask the data" };
+}
+function initAsk() {
+  const suggestions = [
+    "Which city loses most per night order?",
+    "Did free delivery work?",
+    "What is the night margin per order?",
+    "How many night orders since launch?",
+    "What is the busiest hour band?",
+    "What does the forecast say?"
+  ];
+  $("#ask-chips").innerHTML = suggestions.map(s =>
+    `<button type="button" class="chip">${esc(s)}</button>`).join("");
+  const answer = q => {
+    const out = askData(q);
+    $("#ask-answer").innerHTML = esc(out.text) + `<span class="src">Source: ${esc(out.src)} · data.json</span>`;
+  };
+  $$("#ask-chips .chip").forEach(chip => chip.addEventListener("click", () => {
+    $("#ask-input").value = chip.textContent; answer(chip.textContent);
+  }));
+  $("#ask-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const q = $("#ask-input").value.trim();
+    if (q) answer(q);
+  });
+}
+
+/* ---------------- boot ---------------- */
+function renderAll() {
+  renderHero();
+  renderHeadlineKpis();
+  initFilters();
+  renderOverview(ALL_SEL);
+  waterfall($("#chart-waterfall-night"), (DATA.margin_waterfall || {}).night, "Waterfall of contribution margin per night order");
+  waterfall($("#chart-waterfall-day"), (DATA.margin_waterfall || {}).day, "Waterfall of contribution margin per day order");
+  renderSimulator();
+  renderExperiment();
+  renderDq();
+  renderAnswers();
+  renderBonus();
+  renderDefinitions();
+}
+initTabs();
+initAsk();
+fetch("data.json", { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(json => { DATA = json || {}; renderAll(); })
+  .catch(() => {
+    DATA = {};
+    renderAll();
+    $("#hero-meta").textContent = "data.json is not in this folder yet — the dashboard shell is ready and every section below will fill in when the coordinator generates it. (If you opened this as a file, serve the folder over HTTP so the browser can fetch data.json.)";
+  });
