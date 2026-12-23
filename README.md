@@ -12,11 +12,30 @@ delivery only in Bengaluru and Mumbai with a small night fee (at least ₹22)
 and/or a minimum basket value, and reduce night stores in Hyderabad and
 Gurugram first.
 
-- **Dashboard (website):** https://kvspp79.github.io/data/
-- **Report:** https://kvspp79.github.io/data/report.html
-- **Report PDF:** https://kvspp79.github.io/data/report.pdf
-- **CFO memo:** section 11 of my report (also standalone at [report/cfo-memo.md](report/cfo-memo.md))
-- **AI judgment note:** [report/ai-judgment.md](report/ai-judgment.md)
+## Start here (30 seconds)
+
+| What | Link |
+|---|---|
+| **Dashboard (live website)** | https://kvspp79.github.io/data/ |
+| **Report** | https://kvspp79.github.io/data/report.html |
+| **Report PDF** | https://kvspp79.github.io/data/report.pdf |
+| **Repository (this code)** | https://github.com/kvspp79/data |
+
+No login is needed for any link. If you only open one thing, open the
+dashboard and read the top answer, then click the tabs in order.
+
+## Where each rubric item lives
+
+| Rubric | Where to see it |
+|---|---|
+| M1 Data quality | Dashboard **Data quality** tab · Report §2 · `sql/cleaning.sql` |
+| M2 Unit economics | Dashboard **Unit economics** tab · Report §4 |
+| M3 12 questions | Dashboard **12 answers** tab · Report §3 · `sql/answers.sql` (Q1–Q12) |
+| M4 Experiment | Dashboard **Experiment** tab · Report §5 |
+| M5 Dashboard | https://kvspp79.github.io/data/ (filters + 6 tabs) · Report §6 |
+| M6 CFO memo (1 page) | Report §11 · standalone [report/cfo-memo.md](report/cfo-memo.md) |
+| M7 AI judgment | [report/ai-judgment.md](report/ai-judgment.md) |
+| Bonus | Dashboard **Bonus** tab (halo, forecast, city prediction + decision scenarios, ask-the-data) and **Unit economics** tab (simulator, sensitivity, store ranking, 30–60–90 plan) · Report §7–§8 |
 
 ## How to use the website
 
@@ -43,15 +62,18 @@ Gurugram first.
    - **Data quality** — every problem I found in the raw data, how many rows it
      affected, and what I did about it.
    - **12 answers** — my answer to each of the 12 questions.
-   - **Bonus** — daytime halo check, 4-week night demand forecast, and the
-     ask-the-data box.
+   - **Bonus** — daytime halo check, 4-week night demand forecast, my
+     city-by-city prediction for the next 4 weeks with predicted margin under
+     four decisions (do nothing / ₹25 fee / shrink Hyderabad+Gurugram / both),
+     and the ask-the-data box.
 5. Try the **CFO simulator** in the Unit economics tab. Move the sliders for
    delivery fee, basket size, rider cost and number of night stores, and see
    how the margin per order changes. For example, add about ₹22 fee and the
    night margin comes close to zero. When you reduce stores, I kept total
    demand the same, so the same orders are shared by fewer stores.
 6. Try **Ask the data** in the Bonus tab. Type a simple question like
-   "night margin Hyderabad" or click one of the example questions. It only
+   "night margin Hyderabad" or "what happens if we charge a 25 fee", or click
+   one of the example questions. It only
    answers from the numbers I calculated, so it will say it does not know
    instead of guessing.
 
@@ -78,14 +100,13 @@ Gurugram first.
    night orders per assigned user, but margin per user became worse and the
    effect became almost zero by week 8. So it looks like people tried it
    because it was new and free, not because it became a habit.
-6. **I did the bonus work:** checked if night users also order more in the day
-   (no clear proof), forecast night orders for the next 4 weeks, and made the
-   simulator and ask-the-data box in the dashboard. I also checked robustness:
-   no single lever (fee, basket, rider cost, store cost, or volume) fixes
-   night margin alone, the 95% confidence interval for night margin is fully
-   below zero, and only 1 of 16 night stores is above break-even — so I ranked
-   every store keep/watch/shrink-first and wrote a 30–60–90 day plan with a
-   fee/minimum-basket test design, guardrails and stop rules.
+6. **I did the bonus work:** daytime halo check (no clear proof), national
+   and city-level 4-week forecasts chosen by backtest, a prediction of margin
+   under four decisions (only ₹25 fee + shrinking Hyderabad/Gurugram together
+   is predicted to cross zero), the simulator and ask-the-data box, plus
+   robustness checks — sensitivity chart, margin confidence interval fully
+   below zero, keep/watch/shrink ranking of all 16 night stores, and a
+   30–60–90 day plan with guardrails and stop rules.
 7. **I made the dashboard and report** from the same calculated numbers, so the
    website, report and memo all show the same values.
 
@@ -136,12 +157,12 @@ You need Python 3. Then:
 | Path | What is inside |
 |---|---|
 | `docs/` | My dashboard website (HTML, CSS, JavaScript) and its data file |
-| `src/build.py` | My main code: cleaning, 12 answers, margin, experiment, forecast |
+| `src/build.py` | My main code: cleaning, 12 answers, margin, experiment, forecast, prediction |
 | `src/make_report.py` | Code that writes my report, memo and notes from the results |
 | `sql/cleaning.sql` | My SQL cleaning steps |
 | `sql/answers.sql` | My SQL queries for the 12 questions |
 | `notebook/analysis.ipynb` | A notebook where I show the main results step by step |
-| `outputs/` | My result files (JSON and CSV) |
+| `outputs/` | My result files (JSON and CSV, incl. `city_forecast.csv` and `scenario_prediction.csv`) |
 | `report/` | My full report, CFO memo, AI judgment note, walkthrough notes |
 | `tests/` | Tests I used to check SQL vs Python and the main numbers |
 
@@ -168,8 +189,11 @@ You need Python 3. Then:
   duplicates + 900 test + 8,661 cancelled + 10,005 refund rows.
 - I checked the dashboard filters for all 945 filter combinations, so the
   numbers on the website are correct for every selection.
-- For the forecast, I tested 4 simple methods on past weeks and picked the one
-  with the lowest error.
+- For the forecast, I tested 4 simple methods on past weeks (rolling-origin
+  backtest) and picked the lowest-error method for the country and for each
+  city. City forecasts add up exactly to the national forecast, and my
+  scenario prediction shows ranges and assumptions instead of one fake-exact
+  number.
 
 ## Limitations
 
@@ -177,5 +201,7 @@ You need Python 3. Then:
   change with distance, time and city.
 - I have only 8 weeks after launch, so I cannot fully separate the "new thing"
   effect from season effects.
-- My forecast assumes prices and stores stay the same. If Zippto adds a fee,
-  demand will change.
+- My forecast assumes prices and stores stay the same. In the scenario
+  prediction I estimated the fee demand fall from my own experiment and
+  assumed 85% of shrunk-city demand is retained; both are stated with ranges,
+  and the combined scenario range still includes negative margin.
