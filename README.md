@@ -15,7 +15,7 @@ Gurugram first.
 - **Dashboard (website):** https://kvspp79.github.io/data/
 - **Report:** https://kvspp79.github.io/data/report.html
 - **Report PDF:** https://kvspp79.github.io/data/report.pdf
-- **CFO memo:** [report/cfo-memo.md](report/cfo-memo.md)
+- **CFO memo:** section 11 of my report (also standalone at [report/cfo-memo.md](report/cfo-memo.md))
 - **AI judgment note:** [report/ai-judgment.md](report/ai-judgment.md)
 
 ## How to use the website
