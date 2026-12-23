@@ -828,10 +828,15 @@ function renderRobustness() {
   } else $("#tornado-body").innerHTML = emptyState("Sensitivity analysis will appear once it is in data.json.");
   const stores = arr(rb.store_ranking);
   $("#store-table").innerHTML = stores.length
-    ? `<table><thead><tr><th scope="col">Store</th><th scope="col">City</th><th scope="col">Orders / store-night</th><th scope="col">Margin / order</th><th scope="col">My call</th></tr></thead><tbody>` +
-      stores.map(s => `<tr><td>${esc(s.store_id)}</td><td>${esc(s.city)}</td><td>${esc(fmtNum(s.orders_per_store_night, 2))}</td>
+    ? `<table class="store-table"><thead><tr><th scope="col">Store</th><th scope="col">City</th><th scope="col">Orders / store-night</th><th scope="col">Margin / order</th><th scope="col">My call</th></tr></thead><tbody>` +
+      stores.map(s => {
+        const action = String(s.action || "");
+        const [call, ...rest] = action.split(" — ");
+        const sub = rest.join(" — ");
+        return `<tr><td>${esc(s.store_id)}</td><td>${esc(s.city)}</td><td>${esc(fmtNum(s.orders_per_store_night, 2))}</td>
         <td class="${signClass(s.margin_per_order)}">${esc(fmtINR(s.margin_per_order))}</td>
-        <td><span class="badge${String(s.action).startsWith("Shrink") ? " rose" : ""}">${esc(s.action)}</span></td></tr>`).join("") +
+        <td><span class="badge${action.startsWith("Shrink") ? " rose" : ""}" title="${esc(action)}">${esc(call)}</span>${sub ? `<span class="badge-sub">${esc(sub)}</span>` : ""}</td></tr>`;
+      }).join("") +
       "</tbody></table>"
     : emptyState("Store ranking will appear once it is in data.json.");
   const pb = rb.playbook || {};
@@ -870,7 +875,7 @@ function renderBonus() {
   $("#halo-body").innerHTML =
     (halo.summary ? `<p style="margin-bottom:14px">${esc(halo.summary)}</p>` : "") +
     (rows.length
-      ? `<div class="table-scroll"><table class="halo-table"><thead><tr><th scope="col">Metric</th><th scope="col">Free</th><th scope="col">Control</th><th scope="col">Difference</th><th scope="col">95% CI</th></tr></thead><tbody>` +
+      ? `<div class="table-scroll halo-scroll"><table class="halo-table"><thead><tr><th scope="col">Metric</th><th scope="col">Free</th><th scope="col">Control</th><th scope="col">Difference</th><th scope="col">95% CI</th></tr></thead><tbody>` +
         rows.map(r => `<tr><td data-label="Metric">${esc(r.metric)}</td><td data-label="Free">${esc(fmtNum(r.free, 4))}</td><td data-label="Control">${esc(fmtNum(r.control, 4))}</td>
           <td data-label="Difference" class="${signClass(r.diff)}">${esc(fmtNum(r.diff, 4))}</td>
           <td data-label="95% CI">${num(r.ci_low) !== null && num(r.ci_high) !== null ? esc(fmtNum(r.ci_low, 4) + " to " + fmtNum(r.ci_high, 4)) : "—"}</td></tr>`).join("") +
