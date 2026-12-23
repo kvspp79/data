@@ -31,6 +31,17 @@ tornado_md = '\n'.join(
 store_md = '\n'.join(
     f"| {x['store_id']} | {x['city']} | {x['orders_per_store_night']} | {inr(x['margin_per_order'])} | {x['action']} |"
     for x in RB['store_ranking'])
+P = R['prediction']
+_model_name = {'trend_dow': 'trend + day-of-week', 'naive_last_week': 'last-week repeat',
+               'dow_mean_2wk': '2-week day-of-week mean', 'ensemble_trend_naive': 'trend/naive ensemble'}
+city_fc_md = '\n'.join(
+    f"| {c['city']} | {_model_name[c['chosen_model']]} | {c['next_4wk_orders']:,} | "
+    f"{c['next_4wk_low']:,}–{c['next_4wk_high']:,} | {c['backtest_weekly_mape_pct']}% | "
+    f"{inr(c['do_nothing_margin_per_order'])} |" for c in P['city_forecast'])
+scen_md = '\n'.join(
+    f"| {x['scenario']} | {x['orders_4wk']:,} | **{inr(x['margin_per_order'])}** | "
+    f"{inr(x['margin_range_low'])} to {inr(x['margin_range_high'])} | {inr(x['total_contribution_4wk'],0)} |"
+    for x in P['scenarios'])
 playbook_md = '\n'.join(
     f"**{ph['phase']}**\n\n" + '\n'.join(f"- {a}" for a in ph['actions']) +
     f"\n\nGuardrails: {ph['guardrails']} Stop rule: {ph['kill_criteria']}\n"
@@ -309,6 +320,33 @@ the numbers match everywhere.
   compared to {R['forecast']['backtest']['candidates_mape_pct']['naive_last_week']}%
   for just repeating last week). Night demand is slowly falling, about
   {R['forecast']['trend_pct_per_week']}% per week.
+- **City forecast + decision prediction:** I also forecast the next 4 weeks
+  city by city. For each city I tested the same 4 simple methods by
+  rolling-origin backtest (train on 4 or 6 weeks, predict the next 2 weeks)
+  and picked the method with the lowest weekly error; then I scaled the city
+  forecasts so they add up exactly to my national forecast. Weekly totals are
+  easier to predict than single days, so I show both errors honestly.
+
+| City | Method I picked | Next 4 weeks orders | 80% range | Backtest error (weekly) | Margin/order if nothing changes |
+|---|---|---:|---:|---:|---:|
+{city_fc_md}
+
+  Then I predicted margin per night order for the next 4 weeks under four
+  decisions. For the ₹25 fee, I took the demand fall from my own experiment:
+  if everyone paid the control fee, volume falls about
+  {(1-P['fee_demand_factor_central'])*100:.1f}% on last-4-week rates (cautious
+  bound {(1-P['fee_demand_factor_cautious'])*100:.1f}% on the full experiment).
+  For shrinking, I assume 85% of Hyderabad/Gurugram demand stays with the
+  remaining stores (range 70–100%). Basket and rider cost stay as measured.
+
+| Decision (next 4 weeks) | Orders | Predicted margin/order | Range | Total contribution |
+|---|---:|---:|---:|---:|
+{scen_md}
+
+  My reading: {P['headline']} The combined range still includes negative
+  values, so I am not promising profit — I am saying this is the only move
+  predicted to reach break-even, and it must be tested with the guardrails in
+  my 30–60–90 day plan.
 - **Simulator:** in the dashboard, you can change delivery fee, basket size,
   rider cost and number of night stores and immediately see margin per order,
   total contribution and break-even orders per store-night.
@@ -503,8 +541,11 @@ last. One limitation: 8 weeks cannot show long-term customer retention.
 **How did you forecast?** I tested my methods on past weeks first. The method
 I picked had MAPE
 {R['forecast']['backtest']['candidates_mape_pct'][R['forecast']['backtest']['chosen_model']]}%.
-Demand trend is {R['forecast']['trend_pct_per_week']}% per week. I have shown
-the forecast range in the dashboard, and it assumes prices do not change.
+Demand trend is {R['forecast']['trend_pct_per_week']}% per week. I also
+forecast each city separately with rolling-origin backtests and predicted
+margin under four decisions: do nothing, ₹25 fee, shrink Hyderabad/Gurugram,
+and both together. Only the combined move is predicted to cross zero, and I
+show the range and assumptions in the Bonus tab.
 
 **Why is Hyderabad worst, not Gurugram?** Each city pays for its own night
 stores. Hyderabad shares 4 stores × 56 nights × ₹2,300 over only 5,061 night

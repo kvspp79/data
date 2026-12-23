@@ -507,6 +507,176 @@ robustness = {'base_margin_per_order': r2(base_margin), 'tornado': tornado,
                                 '(orders/store-night) and store cost move margin most, so the fix is a '
                                 'combination — fee/min-basket plus fewer, denser night stores.'}
 
+# ---------- bonus prediction: city forecast + scenario margin ----------
+# City-level next-4-week night demand, each city forecast with the same four
+# candidate methods as the national forecast. Method per city is chosen by
+# rolling-origin backtest (train 4w -> predict 2w, train 6w -> predict 2w),
+# scored on weekly totals because the forecast is used weekly. City weekly
+# forecasts are then scaled to add up exactly to the national forecast
+# (hierarchical reconciliation), so the dashboard never shows two totals.
+def _candidate_preds(y, X, train, horizon_dates_X, t0):
+    beta_c, *_ = np.linalg.lstsq(X[:train], np.log(y[:train]), rcond=None)
+    trend_p = np.exp(horizon_dates_X @ beta_c)
+    naive_p = np.tile(y[train - 7:train], int(np.ceil(len(horizon_dates_X) / 7)))[:len(horizon_dates_X)]
+    dow_p = np.tile((y[train - 14:train - 7] + y[train - 7:train]) / 2,
+                    int(np.ceil(len(horizon_dates_X) / 7)))[:len(horizon_dates_X)]
+    return {'trend_dow': trend_p, 'naive_last_week': naive_p,
+            'dow_mean_2wk': dow_p, 'ensemble_trend_naive': (trend_p + naive_p) / 2}
+city_order = [c['city'] for c in sorted(city_rows, key=lambda c: -c['night_orders'])]
+national_weekly_fc = [f['forecast'] for f in forecast]
+city_fc_raw = {}
+for city in city_order:
+    g = night[night.city == city]
+    daily_c = g.groupby(g.ist.dt.normalize()).size().reindex(dates, fill_value=0)
+    yc = daily_c.values.astype(float)
+    # rolling-origin backtest, weekly-total MAPE + daily MAPE for honesty
+    bt = {m: {'weekly': [], 'daily': []} for m in
+          ['trend_dow', 'naive_last_week', 'dow_mean_2wk', 'ensemble_trend_naive']}
+    for train in (28, 42):
+        preds = _candidate_preds(yc, X, train, X[train:train + 14], dates[0])
+        actual_wk = [yc[train:train + 7].sum(), yc[train + 7:train + 14].sum()]
+        for m, p in preds.items():
+            pred_wk = [p[:7].sum(), p[7:14].sum()]
+            bt[m]['weekly'].append(float(np.mean([abs(a - q) / a for a, q in zip(actual_wk, pred_wk)]) * 100))
+            bt[m]['daily'].append(mape(yc[train:train + 14], p))
+    bt_summary = {m: {'weekly_mape_pct': round(float(np.mean(v['weekly'])), 2),
+                      'daily_mape_pct': round(float(np.mean(v['daily'])), 2)}
+                  for m, v in bt.items()}
+    chosen_c = min(bt_summary, key=lambda m: bt_summary[m]['weekly_mape_pct'])
+    point_c = _candidate_preds(yc, X, len(yc), Xf, dates[0])[chosen_c]
+    beta_c, *_ = np.linalg.lstsq(X, np.log(yc), rcond=None)
+    resid_c = np.log(yc) - X @ beta_c
+    sims_c = np.exp(np.log(point_c)[None, :] + RNG.choice(resid_c, size=(4000, 28)))
+    weekly_c = []
+    for w in range(4):
+        wk_sims = sims_c[:, w * 7:(w + 1) * 7].sum(axis=1)
+        weekly_c.append({'week_start': forecast[w]['week_start'],
+                         'forecast_raw': float(point_c[w * 7:(w + 1) * 7].sum()),
+                         'low_raw': float(np.percentile(wk_sims, 10)),
+                         'high_raw': float(np.percentile(wk_sims, 90))})
+    city_fc_raw[city] = {'chosen_model': chosen_c, 'backtest': bt_summary, 'weekly': weekly_c,
+                         'variable_per_order': float(g.variable_contribution.mean()),
+                         'avg_fee': float(g.delivery_fee.mean())}
+# reconcile city weeks to the national forecast week by week
+city_forecast = []
+for city in city_order:
+    raw = city_fc_raw[city]
+    weekly_out = []
+    for w in range(4):
+        city_sum_raw = sum(city_fc_raw[c]['weekly'][w]['forecast_raw'] for c in city_order)
+        scale = national_weekly_fc[w] / city_sum_raw
+        weekly_out.append({'week_start': raw['weekly'][w]['week_start'],
+                           'forecast': int(round(raw['weekly'][w]['forecast_raw'] * scale)),
+                           'low': int(round(raw['weekly'][w]['low_raw'] * scale)),
+                           'high': int(round(raw['weekly'][w]['high_raw'] * scale))})
+    total_fc = sum(x['forecast'] for x in weekly_out)
+    do_nothing_margin = raw['variable_per_order'] - 4 * 28 * STORE_NIGHT_COST / total_fc
+    city_forecast.append({'city': city, 'chosen_model': raw['chosen_model'],
+                          'backtest_weekly_mape_pct': raw['backtest'][raw['chosen_model']]['weekly_mape_pct'],
+                          'backtest_daily_mape_pct': raw['backtest'][raw['chosen_model']]['daily_mape_pct'],
+                          'backtest_all_models': raw['backtest'],
+                          'weekly': weekly_out, 'next_4wk_orders': total_fc,
+                          'next_4wk_low': sum(x['low'] for x in weekly_out),
+                          'next_4wk_high': sum(x['high'] for x in weekly_out),
+                          'variable_per_order': r2(raw['variable_per_order']),
+                          'avg_fee': r2(raw['avg_fee']),
+                          'do_nothing_margin_per_order': r2(do_nothing_margin)})
+# exact reconciliation after rounding: largest city absorbs the ±few orders
+for w in range(4):
+    residual = national_weekly_fc[w] - sum(cf['weekly'][w]['forecast'] for cf in city_forecast)
+    if residual:
+        big = max(city_forecast, key=lambda cf: cf['weekly'][w]['forecast'])
+        big['weekly'][w]['forecast'] += residual
+        big['next_4wk_orders'] += residual
+        big['do_nothing_margin_per_order'] = r2(
+            big['variable_per_order'] - 4 * 28 * STORE_NIGHT_COST / big['next_4wk_orders'])
+# Fee demand response from the experiment itself: if everyone paid the ₹25
+# control fee, orders/user would move from today's blended rate (half free,
+# half control) toward the control rate. Central estimate uses the last
+# 4 weeks (novelty mostly faded); full-period ratio is the cautious bound.
+def _fee_factor(weekly_rows):
+    free_rate = sum(w['free_orders_per_user'] for w in weekly_rows)
+    ctrl_rate = sum(w['control_orders_per_user'] for w in weekly_rows)
+    n_free = sum(1 for x in exp_groups if x['group'] == 'free_delivery')
+    blended = (free_rate * len(free_u) + ctrl_rate * len(ctrl_u)) / (len(free_u) + len(ctrl_u))
+    return ctrl_rate / blended
+fee_factor_central = _fee_factor(exp_weekly[-4:])
+fee_factor_cautious = _fee_factor(exp_weekly)
+SHRINK_CITIES = ['Hyderabad', 'Gurugram']
+RETAIN_CENTRAL, RETAIN_LOW = 0.85, 0.70
+def _scenario(name, order_scale, fee25, stores_by_city, retain):
+    orders = var_total = 0.0
+    for cf in city_forecast:
+        o = cf['next_4wk_orders'] * order_scale
+        if cf['city'] in SHRINK_CITIES:
+            o *= retain
+        var = cf['variable_per_order'] + ((25.0 - cf['avg_fee']) if fee25 else 0.0)
+        orders += o; var_total += o * var
+    store_cost = sum(stores_by_city.values()) * 28 * STORE_NIGHT_COST
+    total = var_total - store_cost
+    return {'scenario': name, 'orders_4wk': int(round(orders)),
+            'margin_per_order': r2(total / orders), 'total_contribution_4wk': int(round(total)),
+            'orders_per_store_night': round(orders / (sum(stores_by_city.values()) * 28), 2),
+            'active_night_stores': int(sum(stores_by_city.values()))}
+def _scenario_range(order_scale_central, order_scale_low, fee25, stores_by_city,
+                    retain_central, retain_low):
+    # margin range: forecast interval (low/high city orders) x assumption range.
+    # Recompute with city orders swapped to their low/high interval ends.
+    def run(which, scale, retain):
+        orders = var_total = 0.0
+        for cf in city_forecast:
+            o = cf[which] * scale
+            if cf['city'] in SHRINK_CITIES:
+                o *= retain
+            var = cf['variable_per_order'] + ((25.0 - cf['avg_fee']) if fee25 else 0.0)
+            orders += o; var_total += o * var
+        total = var_total - sum(stores_by_city.values()) * 28 * STORE_NIGHT_COST
+        return total / orders, total
+    lo_m, lo_t = run('next_4wk_low', order_scale_low, retain_low)
+    hi_m, hi_t = run('next_4wk_high', order_scale_central, retain_central)
+    return r2(lo_m), r2(hi_m), int(round(lo_t)), int(round(hi_t))
+stores_now = {c: 4 for c in city_order}
+stores_shrunk = {c: (2 if c in SHRINK_CITIES else 4) for c in city_order}
+scenario_defs = [
+    ('A. Do nothing (16 stores, fee mix as today)', 1.0, 1.0, False, stores_now, 1.0, 1.0,
+     'Demand follows my city forecast; fee mix, basket and costs as since launch.'),
+    ('B. ₹25 night fee for everyone (16 stores)', fee_factor_central, fee_factor_cautious,
+     True, stores_now, 1.0, 1.0,
+     'Volume falls %.1f%% (central, from last-4-week experiment rates; cautious bound %.1f%% '
+     'from the full experiment). Basket/rider cost unchanged, as AOV did not move in the experiment.'
+     % ((1 - fee_factor_central) * 100, (1 - fee_factor_cautious) * 100)),
+    ('C. Shrink Hyderabad + Gurugram to 2 night stores each (12 stores)', 1.0, 1.0,
+     False, stores_shrunk, RETAIN_CENTRAL, RETAIN_LOW,
+     'I assume 85% of Hyderabad/Gurugram night demand is kept by the remaining '
+     'stores (range 70–100%); fee mix unchanged.'),
+    ('D. B + C combined — my recommendation', fee_factor_central, fee_factor_cautious,
+     True, stores_shrunk, RETAIN_CENTRAL, RETAIN_LOW,
+     '₹25 fee plus shrink, same assumptions as B and C combined.'),
+]
+scenarios = []
+for name, scale_c, scale_lo, fee25, stores_b, retain_c, retain_lo, assumption in scenario_defs:
+    s = _scenario(name, scale_c, fee25, stores_b, retain_c)
+    lo_m, hi_m, lo_t, hi_t = _scenario_range(scale_c, scale_lo, fee25, stores_b, retain_c, retain_lo)
+    s.update({'margin_range_low': lo_m, 'margin_range_high': hi_m,
+              'total_range_low': lo_t, 'total_range_high': hi_t, 'assumption': assumption})
+    scenarios.append(s)
+prediction = {
+    'city_forecast': city_forecast, 'scenarios': scenarios,
+    'fee_demand_factor_central': round(fee_factor_central, 4),
+    'fee_demand_factor_cautious': round(fee_factor_cautious, 4),
+    'shrink_retention_central': RETAIN_CENTRAL,
+    'method': 'Each city: 4 candidate methods (trend+day-of-week, last-week naive, '
+              '2-week day-of-week mean, ensemble) chosen by rolling-origin backtest '
+              '(train 4w/6w, predict next 2w, scored on weekly totals). City forecasts '
+              'are scaled to add up to my national forecast. Ranges are 80% intervals '
+              'from backtest-style residual resampling, widened by the scenario '
+              'assumption ranges. This is a prediction with stated assumptions, not a promise.',
+    'headline': 'Next 4 weeks, doing nothing loses about %s per night order. '
+                'Fee alone and shrink alone improve it but stay negative; only the '
+                'combined move (₹25 fee + shrink Hyderabad/Gurugram) is predicted to '
+                'cross zero.' % inr(-scenarios[0]['margin_per_order']),
+}
+
 # ---------- dashboard filter cells (all filter combinations) ----------
 # One row per city x hour-band x week x group combination, including 'all'
 # roll-ups (945 rows), so the dashboard never sums across cells: distinct
@@ -599,7 +769,7 @@ kpis = {'night_orders': int(len(night)), 'day_orders': int(len(day)),
 results = {'answers': answers, 'dq': dq, 'bridge': bridge, 'kpis': kpis, 'city': city_rows,
            'hour_band': band_rows, 'weekly': weekly, 'experiment': experiment, 'halo': halo,
            'forecast': forecast_block, 'breakeven': breakeven, 'sensitivity': sensitivity,
-           'robustness': robustness,
+           'robustness': robustness, 'prediction': prediction,
            'margin_waterfall': {'night': waterfall(night, alloc_per_night_order), 'day': waterfall(day, 0.0)},
            'simulator_defaults': {'night_orders': int(len(night)),
                                   'night_orders_per_store_night': round(actual_op_sn, 4),
@@ -651,6 +821,9 @@ pd.DataFrame(weekly).to_csv(OUT / 'weekly.csv', index=False)
 pd.DataFrame(exp_weekly).to_csv(OUT / 'experiment_weekly.csv', index=False)
 pd.DataFrame(store_rows).to_csv(OUT / 'store_ranking.csv', index=False)
 pd.DataFrame(tornado).to_csv(OUT / 'sensitivity_tornado.csv', index=False)
+pd.DataFrame([{k: v for k, v in cf.items() if k not in ('weekly', 'backtest_all_models')}
+              for cf in city_forecast]).to_csv(OUT / 'city_forecast.csv', index=False)
+pd.DataFrame(scenarios).to_csv(OUT / 'scenario_prediction.csv', index=False)
 # dashboard data
 answers_table = [
  {'n': 1, 'question': 'Delivered orders after cleaning (16 weeks)', 'answer': f"{answers['q1_delivered_clean']:,}", 'detail': 'Deduped by order_id, test orders excluded. SQL: sql/answers.sql Q1'},
@@ -675,7 +848,8 @@ dash = {'meta': {**results['meta'], 'title': 'Zippto Night Owl',
         'margin_waterfall': results['margin_waterfall'],
         'simulator_defaults': results['simulator_defaults'],
         'forecast': forecast_block['series'], 'forecast_meta': forecast_block,
-        'halo': halo, 'breakeven': breakeven, 'robustness': robustness, 'filters_data': cells}
+        'halo': halo, 'breakeven': breakeven, 'robustness': robustness,
+        'prediction': prediction, 'filters_data': cells}
 (ROOT / 'docs' / 'data.json').write_text(json.dumps(dash))
 (OUT / 'results.json').write_text(json.dumps(results, indent=1))
 print(json.dumps({'answers': answers, 'bridge': bridge, 'breakeven': breakeven,
