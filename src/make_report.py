@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate report/memo/AI-log/walkthrough/HTML/PDF from outputs/results.json."""
+"""Write my report, CFO memo, AI judgment note, walkthrough notes, submission
+file, HTML report and PDF from outputs/results.json."""
 import json, html
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,21 +25,30 @@ exp_md = '\n'.join(
     for g in E['groups'])
 weekly_exp = ' → '.join(f"{w['lift_pct']}%" for w in E['weekly'])
 
-report = f"""# Zippto Night Owl — Are late-night orders making or losing money?
+report = f"""# Zippto Night Owl — are late-night orders making or losing money?
 
-**Decision: keep night delivery only where it can pay. End blanket free delivery,
-charge a night fee and/or minimum basket, and shrink Hyderabad & Gurugram night
-stores first. Bengaluru is near break-even; the current 16-store, free-delivery
-model loses {inr(-K['night_margin_per_order'])} on every night order.**
+I am Praneeth, and this is my report. I studied Zippto's night delivery
+(12 AM to 4 AM) to answer one question: is Zippto making money on night
+orders, or losing money?
 
-- Dashboard: {DASH}
-- Repository: {REPO}
-- Period: 3 Aug – 22 Nov 2026 (16 weeks). Night launch 28 Sep 2026; 8 weeks, 56 nights.
-- Night = 00:00–04:00 IST. Since launch = on/after 28 Sep 2026 00:00 IST.
-- All answers on cleaned delivered orders; SQL in `sql/answers.sql`, Python in `src/build.py`,
-  cross-checked equal (see `tests/test_sql.py`).
+**My answer: night orders lose money, so Zippto should keep night delivery
+only where it can pay.** I suggest stopping free delivery for everyone,
+charging a night fee and/or a minimum basket value, and reducing night stores
+in Hyderabad and Gurugram first. Bengaluru is close to break-even. With the
+current setup of 16 night stores and free delivery, Zippto loses
+{inr(-K['night_margin_per_order'])} on every night order.
 
-## 1. Headline numbers
+- My dashboard: {DASH}
+- My repository: {REPO}
+- Data period: 3 Aug – 22 Nov 2026 (16 weeks). Night delivery started on
+  28 Sep 2026, so I have 8 weeks and 56 nights after launch.
+- Night means 00:00–04:00 IST. "Since launch" means on or after
+  28 Sep 2026, 00:00 IST.
+- I answered all questions using cleaned, delivered orders. My SQL is in
+  `sql/answers.sql` and my Python code is in `src/build.py`. I checked that
+  both give the same answers (see `tests/test_sql.py`).
+
+## 1. Main numbers
 
 | Metric (since launch) | Night | Day |
 |---|---:|---:|
@@ -49,332 +59,445 @@ model loses {inr(-K['night_margin_per_order'])} on every night order.**
 | Contribution / order | **{inr(K['night_margin_per_order'])}** | **{inr(K['day_margin_per_order'])}** |
 | Contribution / order (refund-adjusted) | {inr(K['night_margin_refund_adj'])} | {inr(A['q6_margin_per_order']['day']['refund_adjusted'])} |
 
-Night customers are loyal ({K['night_repeat_rate_pct']}% repeat) and service is
-better at night (on-time {K['night_ontime_pct']}% vs {K['day_ontime_pct']}%), but the
-basket is {inr(K['day_aov']-K['night_aov'])} smaller and fixed night-store cost is spread
-over only {B['actual_orders_per_store_night']} orders per store-night.
+Night customers come back often ({K['night_repeat_rate_pct']}% ordered again)
+and on-time % is higher at night ({K['night_ontime_pct']}% vs
+{K['day_ontime_pct']}%). But the night basket is {inr(K['day_aov']-K['night_aov'])}
+smaller, and the cost of keeping stores open all night is shared over only
+{B['actual_orders_per_store_night']} orders per store per night. That is the
+main reason night orders lose money.
 
-## 2. Data quality (M1)
+## 2. Data quality — problems I found and fixed (M1)
 
-Row bridge: {R['bridge']['raw_rows']:,} raw → −{R['bridge']['duplicates_removed']:,} duplicates
-→ −{R['bridge']['test_orders_removed']:,} test → −{R['bridge']['cancelled_removed']:,} cancelled
-→ −{R['bridge']['refund_rows_separated']:,} refund rows separated
-→ **{R['bridge']['clean_delivered']:,} clean delivered orders**.
+First I checked the raw data carefully. Here is how I reached my clean data:
+{R['bridge']['raw_rows']:,} raw rows → minus {R['bridge']['duplicates_removed']:,}
+duplicates → minus {R['bridge']['test_orders_removed']:,} test orders → minus
+{R['bridge']['cancelled_removed']:,} cancelled orders → minus
+{R['bridge']['refund_rows_separated']:,} refund rows kept separately →
+**{R['bridge']['clean_delivered']:,} clean delivered orders**.
 
-| Issue | Rows affected | Fix |
+| Issue | Rows affected | What I did |
 |---|---:|---|
 {dq_md}
 
-Key judgement calls, with evidence:
-- **Duplicates are defined by order_id, not exact-row match.** All 3,702 duplicate
-  pairs are identical on every business field; they differ only in city spelling
-  and/or timestamp representation — the same instant written in UTC by legacy POS
-  and IST by the app. Exact-match dedupe would wrongly keep 2,569 copies.
-- **Refunds are attributed to the original order.** Refund rows carry a `-R` suffix
-  and are timestamped exactly 6 hours after the original order, so using the refund
-  timestamp would move night refunds into the morning. City, night/day band and
-  launch window all come from the base delivered order.
-- **City comes from the store dimension**, not from spelling cleanup of the order row.
+Three decisions I want to explain clearly:
 
-## 3. The 12 questions (M3)
+- **I removed duplicates by order_id, not by matching the full row.** All 3,702
+  duplicate pairs have the same order details. They only differ in city
+  spelling and/or in how the time is written — the same time written in UTC by
+  the old POS system and in IST by the app. If I had removed only exact
+  matching rows, I would have wrongly kept 2,569 copies.
+- **I linked refunds to the original order.** Refund rows have a `-R` at the
+  end of the order ID and come exactly 6 hours after the original order. If I
+  used the refund time, night refunds would look like morning refunds. So I
+  took the city, night/day band and launch period from the original order.
+- **I took the city from the store list**, not from the city name typed in the
+  order row, because the order rows have many spellings of the same city.
 
-| # | Question | Answer | Method / query |
+## 3. My answers to the 12 questions (M3)
+
+| # | Question | My answer | How I calculated it |
 |---|---|---|---|
 {answers_md}
 
-Full SQL: `sql/cleaning.sql` + `sql/answers.sql` (SQLite dialect, ports to DuckDB/Postgres).
-Every answer was computed independently in Python and SQL and matched exactly.
+My full SQL is in `sql/cleaning.sql` and `sql/answers.sql`. I calculated every
+answer in Python first, then again in SQL from the raw files, and both matched
+exactly. That is how I made sure my answers are correct.
 
-## 4. Unit economics (M2)
+## 4. Margin per order (M2)
 
-Net revenue = 22% × (GMV − discount) + delivery fee (cost sheet). Contribution =
-net revenue − rider cost by IST hour − ₹7 packaging − night-store allocation.
-Night-store cost = 16 stores × 56 nights × ₹2,300 = {inr(B['store_cost_total'],0)},
-spread over {K['night_orders']:,} night orders = {inr(B['alloc_per_night_order'])}/order,
-including any zero-order store-nights (in this data every enabled store-night had
-at least one order, but the cost base is all 896 store-nights regardless).
+I used the formula from the cost sheet. Net revenue = 22% × (GMV − discount)
++ delivery fee. Contribution (margin) = net revenue − rider cost for that
+hour − ₹7 packaging − night store cost per order.
 
-Night waterfall per order: GMV {inr(K['night_aov'])} → net revenue
-{inr(R['margin_waterfall']['night'][2]['value'])} → rider {inr(R['margin_waterfall']['night'][3]['value'])}
-→ packaging −₹7.00 → night store {inr(R['margin_waterfall']['night'][5]['value'])}
-→ **contribution {inr(K['night_margin_per_order'])}**.
-Variable contribution before fixed store cost is +{inr(B['variable_contribution_per_night_order'])}/order:
-night orders cover their own rider and packaging, but not the cost of keeping
-16 stores open all night at {B['actual_orders_per_store_night']} orders/store-night.
+Night store cost = 16 stores × 56 nights × ₹2,300 = {inr(B['store_cost_total'],0)}.
+I shared this over {K['night_orders']:,} night orders, so it comes to
+{inr(B['alloc_per_night_order'])} per night order. I included all 896
+store-nights in this cost, even if a store had no orders on a night (in this
+data every night store had at least one order every night).
+
+For one average night order: GMV {inr(K['night_aov'])} → net revenue
+{inr(R['margin_waterfall']['night'][2]['value'])} → rider cost
+{inr(R['margin_waterfall']['night'][3]['value'])} → packaging −₹7.00 → night
+store cost {inr(R['margin_waterfall']['night'][5]['value'])} →
+**contribution {inr(K['night_margin_per_order'])}**.
+
+Before store cost, one night order makes
++{inr(B['variable_contribution_per_night_order'])}. So night orders pay for
+their own rider and packaging. The problem is the cost of keeping 16 stores
+open all night when each store gets only {B['actual_orders_per_store_night']}
+orders per night.
 
 | City | Night orders | Net GMV (since launch) | Night AOV | Night margin/order | Day margin/order | Orders/store-night |
 |---|---:|---:|---:|---:|---:|---:|
 {city_md}
 
-Break-even: **{B['breakeven_orders_per_store_night']} orders/store-night** needed vs
-{B['actual_orders_per_store_night']} actual; or +{inr(B['fee_needed_per_night_order'])} fee per night
-order; or night AOV of {inr(B['aov_needed'])} (vs {inr(K['night_aov'])} today).
-Bengaluru ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])}/order, 44.96 orders/store-night)
-is one small fee away from profit. Hyderabad ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])})
-and Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) need structural change:
-fewer night stores, fewer nights, or exit.
+Break-even needs **{B['breakeven_orders_per_store_night']} orders per store
+per night**, but the actual number is {B['actual_orders_per_store_night']}.
+Zippto can also break even with about +{inr(B['fee_needed_per_night_order'])}
+extra fee per night order, or if night AOV reaches {inr(B['aov_needed'])}
+instead of {inr(K['night_aov'])}.
 
-Refund treatment: the headline margin follows the brief/cost-sheet formula.
-Refund-adjusting net revenue (22% of retained GMV) makes night
-{inr(K['night_margin_refund_adj'])}/order — the conclusion does not change.
+Bengaluru ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])} per order,
+44.96 orders per store-night) is very close to break-even — one small fee can
+fix it. Hyderabad ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])}) and
+Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) are far from
+break-even, so there I suggest fewer night stores, fewer nights, or stopping
+night delivery.
 
-## 5. Experiment readout (M4)
+About refunds in margin: my main margin follows the formula given in the
+brief. If I also reduce revenue for refunds, night margin becomes
+{inr(K['night_margin_refund_adj'])} per order. The answer does not change —
+night still loses money.
 
-Intention-to-treat: all {sum(g['assigned_users'] for g in E['groups']):,} assigned users,
-including zero-order users. {E['fee_compliance']}
+## 5. Free-delivery experiment (M4)
+
+I counted all {sum(g['assigned_users'] for g in E['groups']):,} assigned
+users, including users who never ordered. This is important, because counting
+only buyers would make free delivery look better than it really is.
+{E['fee_compliance']}
 
 | Group | Assigned | Conversion | Night orders/user | Orders/converter | AOV | Margin/order | Margin/user |
 |---|---:|---:|---:|---:|---:|---:|---:|
 {exp_md}
 
-- Lift: **+{E['lift_pct']}%** night orders per assigned user
-  (95% CI +{E['lift_ci_low_pct']}% to +{E['lift_ci_high_pct']}%, bootstrap;
-  Welch p = {E['p_value']:.2g}). The effect on orders is real.
-- But it is bought, not earned: conversion barely moves
-  ({E['groups'][0]['conversion_pct']}% vs {E['groups'][1]['conversion_pct']}%);
-  existing night users order more often, AOV is flat, and margin per assigned user
-  is worse under free delivery ({inr(E['groups'][0]['margin_per_user'])} vs
-  {inr(E['groups'][1]['margin_per_user'])} fully loaded;
-  {inr(E['groups'][0]['variable_margin_per_user'])} vs {inr(E['groups'][1]['variable_margin_per_user'])}
-  before fixed store cost).
-- Novelty decay: weekly lift {weekly_exp}. By week 8 the lift is ~0 —
-  the early spike was novelty, not a durable habit at zero fee.
-- Randomisation balance: pre-launch orders/user, pre-launch GMV/user and tenure
-  standardised differences are all < 0.03; city mix is balanced. No contamination
-  in fees (perfect compliance above).
-- Could it be wrong? The order lift CI excludes zero by a wide margin; the margin
-  conclusion would need the ₹25 control fee to be worthless, which it is not.
-  Main caveat: 8 weeks cannot measure long-run retention value of night users.
+What I found:
 
-Effect sizes (free − control, Welch 95% CIs): conversion
-{E['effects']['conversion_pp']['diff']:+.2f} pp (CI {E['effects']['conversion_pp']['ci_low']:+.2f} to
-{E['effects']['conversion_pp']['ci_high']:+.2f}, p = {E['effects']['conversion_pp']['p_value']:.3f} — no proven
-conversion gain); AOV {inr(E['effects']['aov_per_order']['diff'])} (CI
-{inr(E['effects']['aov_per_order']['ci_low'])} to {inr(E['effects']['aov_per_order']['ci_high'])},
-p = {E['effects']['aov_per_order']['p_value']:.3f} — flat); margin/assigned user
-{inr(E['effects']['margin_per_user']['diff'])} (CI {inr(E['effects']['margin_per_user']['ci_low'])} to
-{inr(E['effects']['margin_per_user']['ci_high'])}); variable margin/assigned user
-{inr(E['effects']['variable_margin_per_user']['diff'])} (CI
+- Free delivery gave **+{E['lift_pct']}%** more night orders per assigned user
+  (95% CI +{E['lift_ci_low_pct']}% to +{E['lift_ci_high_pct']}%). So yes, free
+  delivery really increased orders.
+- But Zippto paid for those extra orders. Conversion hardly changed
+  ({E['groups'][0]['conversion_pct']}% vs {E['groups'][1]['conversion_pct']}%),
+  so mostly the same night users ordered more often. AOV did not change, and
+  margin per assigned user was worse with free delivery
+  ({inr(E['groups'][0]['margin_per_user'])} vs
+  {inr(E['groups'][1]['margin_per_user'])}; even before store cost it was
+  {inr(E['groups'][0]['variable_margin_per_user'])} vs
+  {inr(E['groups'][1]['variable_margin_per_user'])}).
+- The effect became smaller every week: weekly lift was {weekly_exp}. By week
+  8 it was almost zero. I think people tried free delivery because it was new,
+  and then stopped. It did not become a strong habit.
+- I also checked that the two groups were similar before launch (past orders,
+  past GMV, how long they had been users, and city mix were almost the same),
+  and the delivery fees were charged correctly in both groups. So the
+  comparison is fair.
+- Could my conclusion be wrong? The order increase is clearly real because the
+  confidence interval is fully above zero. But margin per user is clearly
+  worse. The only thing I cannot measure in 8 weeks is whether these night
+  users stay with Zippto for a long time and give profit later.
+
+Extra checks (free delivery minus control, with 95% confidence intervals):
+conversion {E['effects']['conversion_pp']['diff']:+.2f} percentage points
+(CI {E['effects']['conversion_pp']['ci_low']:+.2f} to
+{E['effects']['conversion_pp']['ci_high']:+.2f}, p =
+{E['effects']['conversion_pp']['p_value']:.3f}), so I cannot say conversion
+really improved. AOV difference was {inr(E['effects']['aov_per_order']['diff'])}
+(CI {inr(E['effects']['aov_per_order']['ci_low'])} to
+{inr(E['effects']['aov_per_order']['ci_high'])}, p =
+{E['effects']['aov_per_order']['p_value']:.3f}), so basket size did not
+change. Margin per assigned user difference was
+{inr(E['effects']['margin_per_user']['diff'])} (CI
+{inr(E['effects']['margin_per_user']['ci_low'])} to
+{inr(E['effects']['margin_per_user']['ci_high'])}), and before store cost it
+was {inr(E['effects']['variable_margin_per_user']['diff'])} (CI
 {inr(E['effects']['variable_margin_per_user']['ci_low'])} to
-{inr(E['effects']['variable_margin_per_user']['ci_high'])}). Orders/converter
-({E['groups'][0]['orders_per_converter']} vs {E['groups'][1]['orders_per_converter']}) is descriptive
-only, because it conditions on buying.
+{inr(E['effects']['variable_margin_per_user']['ci_high'])}). Orders per
+converter ({E['groups'][0]['orders_per_converter']} vs
+{E['groups'][1]['orders_per_converter']}) I have shown only for information,
+because it counts only people who bought.
 
-Ambiguity audit (what could an answer key define differently?):
-- On-time uses delivered ≤ promised; the promise is 15 min at night vs 10 min in
-  the day. Strict < would give night {R['sensitivity']['ontime_strict_less_than_pct']['night']}% /
-  day {R['sensitivity']['ontime_strict_less_than_pct']['day']}%.
-- AOV is gross GMV/order as asked; net of refunds it is night
-  {inr(R['sensitivity']['aov_net_of_refunds']['night'])} / day
-  {inr(R['sensitivity']['aov_net_of_refunds']['day'])}.
-- {R['sensitivity']['q2_note']}
-- {R['sensitivity']['q7_note']}
-- Headline margin follows the brief formula; refund-adjusted margin is shown
-  alongside everywhere it matters. Store-night cost base is all 896 enabled
-  store-nights; {R['sensitivity']['store_nights_with_zero_orders']} of them had zero orders
-  (minimum 10 orders), so including zero-order nights changes nothing here —
-  but the formula is ready if it had.
+Other definitions I checked, in case someone calculates differently:
 
-## 6. Dashboard (M5)
+- On-time means delivered in promised minutes or less. The promise is 15
+  minutes at night and 10 minutes in the day. If I use strictly less than the
+  promise, on-time becomes night
+  {R['sensitivity']['ontime_strict_less_than_pct']['night']}% and day
+  {R['sensitivity']['ontime_strict_less_than_pct']['day']}%.
+- AOV in my answers is GMV per order, as asked in the question. After removing
+  refunds, AOV is night {inr(R['sensitivity']['aov_net_of_refunds']['night'])}
+  and day {inr(R['sensitivity']['aov_net_of_refunds']['day'])}.
+- I linked refunds to the original order (city, night/day band and launch period). If I used the refund date instead, each city's net GMV would change by only about Rs 3k and the city ranking would stay the same.
+- I charged each city's own night store cost to that city, because stores are paid city by city. With my method Hyderabad is worst. If I pooled store cost across all cities per night order, Gurugram would look worst instead.
+- My main margin follows the brief formula, and I have shown the
+  refund-adjusted margin also. Night store cost includes all 896 store-nights;
+  {R['sensitivity']['store_nights_with_zero_orders']} of them had zero orders
+  (minimum 10 orders), so this choice does not change my numbers here.
 
-Live at {DASH} — filters for city, hour band, week and experiment group;
-KPIs, city/hour economics, experiment, data quality, the 12 answers, a CFO
-simulator and bonus views. All numbers are generated from the same pipeline
-output as this report (`docs/data.json` ← `src/build.py`).
+## 6. My dashboard (M5)
 
-## 7. Bonus
+My dashboard is live at {DASH}. Anyone can open it and use the filters for
+city, hour band, week and experiment group. It has tabs for overview, margin
+per order, experiment, data quality, the 12 answers and bonus work, plus a
+simulator where you can change fee, basket size, rider cost and number of
+stores. I made the dashboard from the same results file as this report, so
+the numbers match everywhere.
 
-- **Daytime halo:** free-delivery users placed {R['halo']['rows'][2]['diff']:+.4f} more
-  day orders/user than control in difference-in-differences (95% CI
-  {R['halo']['rows'][2]['ci_low']} to {R['halo']['rows'][2]['ci_high']},
-  p = {R['halo']['rows'][2]['p_value']:.3f}) — directionally positive, not significant.
-  No proven halo to subsidise night losses.
-- **4-week night forecast:** {', '.join(str(f['forecast']) for f in R['forecast']['series'][-4:])}
-  orders/week (80% intervals in dashboard). Model chosen by backtest:
-  {R['forecast']['backtest']['chosen_model']} (MAPE
-  {R['forecast']['backtest']['candidates_mape_pct'][R['forecast']['backtest']['chosen_model']]}%
-  vs {R['forecast']['backtest']['candidates_mape_pct']['naive_last_week']}% naive).
-  Underlying trend is {R['forecast']['trend_pct_per_week']}%/week — demand is gently falling.
-- **CFO simulator** (dashboard): delivery fee, basket uplift, rider cost and active
-  stores → margin/order, total contribution and break-even orders/store-night.
-- **Ask the data** (dashboard): rule-based answers over predefined metrics only;
-  it cannot invent numbers.
+## 7. Bonus work
 
-## 8. Risks & limitations
+- **Daytime halo:** I checked whether free-delivery users also started ordering
+  more in the daytime. They placed {R['halo']['rows'][2]['diff']:+.4f} more day
+  orders per user than control (95% CI {R['halo']['rows'][2]['ci_low']} to
+  {R['halo']['rows'][2]['ci_high']}, p = {R['halo']['rows'][2]['p_value']:.3f}).
+  This is a small positive number but it is not statistically clear, so I
+  cannot say there is a real halo effect that can pay for night losses.
+- **Next 4 weeks forecast:** I expect about
+  {', '.join(str(f['forecast']) for f in R['forecast']['series'][-4:])} night
+  orders per week (I have shown the range in the dashboard). I tested a few
+  simple methods on past weeks and picked the one with the lowest error
+  (MAPE {R['forecast']['backtest']['candidates_mape_pct'][R['forecast']['backtest']['chosen_model']]}%
+  compared to {R['forecast']['backtest']['candidates_mape_pct']['naive_last_week']}%
+  for just repeating last week). Night demand is slowly falling, about
+  {R['forecast']['trend_pct_per_week']}% per week.
+- **Simulator:** in the dashboard, you can change delivery fee, basket size,
+  rider cost and number of night stores and immediately see margin per order,
+  total contribution and break-even orders per store-night.
+- **Ask the data:** in the dashboard, you can type simple questions. It answers
+  only from my calculated numbers and says it does not know for other
+  questions, so it will not make up numbers.
 
-- Costs are taken from the provided cost sheet; rider cost is per order by hour,
-  not per minute/km, and store cost is flat per night.
-- 8 post-launch weeks: novelty and seasonality are not fully separated.
-- Refund-adjusted margin assumes goods margin is lost on refunded GMV and the
-  delivery fee is retained; headline follows the brief formula.
-- Forecast assumes no price/store changes; changing the fee will change demand
-  (the experiment says fee elasticity is real but decaying).
+## 8. Risks and limitations
 
-## 9. Reproducibility
+- I used the costs from the given cost sheet. Rider cost is fixed per order by
+  hour, and store cost is fixed per night. In real life these costs can change.
+- I have only 8 weeks after launch, so I cannot fully separate the "new offer"
+  effect from season effects.
+- In my refund-adjusted margin I assumed Zippto loses the goods margin on
+  refunded orders but keeps the delivery fee. My main margin follows the brief
+  formula.
+- My forecast assumes prices and stores stay the same. If Zippto adds a night
+  fee, demand will change — the experiment shows people do react to the fee,
+  even if the effect became smaller over time.
 
-`python3 src/build.py` (needs `data/raw/` CSVs from the provided zip) regenerates
-`outputs/` and `docs/data.json`. `python3 tests/test_sql.py` reruns the SQL from
-raw CSVs and asserts all 12 answers match Python. See README for step-by-step.
+## 9. How to run my work again
+
+Run `python3 src/build.py` (you need the dataset files in `data/raw/`). This
+creates my results in `outputs/` and dashboard data in `docs/data.json`. Then
+run `python3 tests/test_sql.py` to check that my SQL answers match my Python
+answers. I have written all steps in the README.
 """
 (REP / 'report.md').write_text(report)
 
 memo = f"""# CFO memo — Zippto Night Owl (1 page)
 
-**Decision requested:** Stop blanket free night delivery now. Keep night delivery
-in Bengaluru/Mumbai with a night fee (≥{inr(B['fee_needed_per_night_order'],0)}) and/or minimum
-basket; cut night stores/nights in Hyderabad & Gurugram first. Review in 4 weeks
-against break-even of {B['breakeven_orders_per_store_night']} orders/store-night.
+From: Praneeth
 
-**Evidence**
-1. **Night loses money per order.** Contribution {inr(K['night_margin_per_order'])}/night order
-   vs +{inr(K['day_margin_per_order'])}/day order since launch. Variable contribution is
-   +{inr(B['variable_contribution_per_night_order'])}, but 16 stores × 56 nights × ₹2,300 spread over
-   {B['actual_orders_per_store_night']} orders/store-night ({inr(B['alloc_per_night_order'])}/order) sinks it.
-   Bengaluru is near break-even ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])}); Hyderabad
-   ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])}) and Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) are not close.
-2. **Free delivery buys orders, not profit.** +{E['lift_pct']}% night orders/assigned user
-   (95% CI +{E['lift_ci_low_pct']} to +{E['lift_ci_high_pct']}%), but margin/assigned user is
-   {inr(E['groups'][0]['margin_per_user'])} vs {inr(E['groups'][1]['margin_per_user'])} control, conversion is flat,
-   and weekly lift decays {E['weekly'][0]['lift_pct']}% → {E['weekly'][-1]['lift_pct']}% by week 8.
-3. **No proven halo, demand gently falling.** Daytime DiD halo
-   {R['halo']['rows'][2]['diff']:+.3f} orders/user (p = {R['halo']['rows'][2]['p_value']:.2f}, not significant);
-   night demand trend {R['forecast']['trend_pct_per_week']}%/week. Loyalty is real
-   ({K['night_repeat_rate_pct']}% repeat, on-time {K['night_ontime_pct']}%) — worth keeping where density pays.
+**My suggestion:** Stop free night delivery for everyone now. Keep night
+delivery in Bengaluru and Mumbai with a night fee (at least
+{inr(B['fee_needed_per_night_order'],0)}) and/or a minimum basket value.
+Reduce night stores or nights in Hyderabad and Gurugram first. Check again
+after 4 weeks against break-even of {B['breakeven_orders_per_store_night']}
+orders per store per night.
 
-**Risks:** fee may cut frequency further (test fee levels by city); cutting stores
-may hurt the 10-minute promise; 8 weeks cannot prove long-run retention value.
+**Why I am suggesting this**
 
-**Next action:** Growth + Finance to implement fee/min-basket and Hyderabad/
-Gurugram store cuts within 1 week; success = night contribution ≥ ₹0/order and
-≥{B['breakeven_orders_per_store_night']} orders/store-night in kept cities within 4 weeks.
+1. **Night orders lose money.** One night order loses
+   {inr(-K['night_margin_per_order'])}, while one day order makes
+   +{inr(K['day_margin_per_order'])}. Before store cost, a night order makes
+   +{inr(B['variable_contribution_per_night_order'])}, but keeping 16 stores
+   open for 56 nights at ₹2,300 per store-night costs
+   {inr(B['alloc_per_night_order'])} per night order because each store gets
+   only {B['actual_orders_per_store_night']} orders per night. Bengaluru is
+   close to break-even ({inr(A['q7_worst_city']['all_cities']['Bengaluru'])});
+   Hyderabad ({inr(A['q7_worst_city']['all_cities']['Hyderabad'])}) and
+   Gurugram ({inr(A['q7_worst_city']['all_cities']['Gurugram'])}) are far
+   from it.
+2. **Free delivery increased orders but not profit.** Night orders per assigned
+   user went up +{E['lift_pct']}% (95% CI +{E['lift_ci_low_pct']} to
+   +{E['lift_ci_high_pct']}%), but margin per assigned user was
+   {inr(E['groups'][0]['margin_per_user'])} with free delivery compared to
+   {inr(E['groups'][1]['margin_per_user'])} in control. Conversion did not
+   really change, and the weekly effect fell from {E['weekly'][0]['lift_pct']}%
+   to {E['weekly'][-1]['lift_pct']}% by week 8.
+3. **No clear daytime benefit, and night demand is slowly falling.** Daytime
+   orders increased by only {R['halo']['rows'][2]['diff']:+.3f} per user
+   (p = {R['halo']['rows'][2]['p_value']:.2f}, not clear), and night demand is
+   falling about {-R['forecast']['trend_pct_per_week']}% per week. Night
+   customers are loyal ({K['night_repeat_rate_pct']}% repeat, on-time
+   {K['night_ontime_pct']}%), so night delivery is worth keeping where enough
+   orders come in.
 
-Dashboard: {DASH} · Repo: {REPO}
+**Risks:** A fee may reduce order frequency further, so Zippto should test fee
+levels city by city. Closing stores may affect the delivery time promise.
+Eight weeks of data cannot prove long-term customer value.
+
+**Next step:** Implement the fee/minimum basket and Hyderabad/Gurugram store
+reductions within 1 week. Success after 4 weeks means night contribution of
+₹0 or more per order and at least {B['breakeven_orders_per_store_night']}
+orders per store per night in the cities where night delivery continues.
+
+My dashboard: {DASH} · My repository: {REPO}
 """
 (REP / 'cfo-memo.md').write_text(memo)
 
-ai = f"""# AI judgment — where AI helped, how it was checked, where it was wrong
+ai = f"""# AI judgment — where I used AI, how I checked it, and where it was wrong
 
-## Where AI helped
-- Drafting the cleaning/analysis pipeline, SQL for the 12 questions, experiment
-  statistics (bootstrap/Welch/DiD), dashboard HTML/CSS/JS, and report structure.
-- Auditing the raw data systematically (status/source/city/test/duplicate/refund/
-  timestamp profiling) before any modelling.
+## Where I used AI
 
-## How every number was checked
-- **SQL vs Python:** all 12 answers computed independently in Python (`src/build.py`)
-  and in SQL from raw CSVs (`sql/cleaning.sql`, `sql/answers.sql`);
-  `tests/test_sql.py` asserts they match. They do.
-- **Row bridge:** {R['bridge']['raw_rows']:,} raw = {R['bridge']['clean_delivered']:,} clean delivered
-  + {R['bridge']['duplicates_removed']:,} duplicates + {R['bridge']['test_orders_removed']:,} test
-  + {R['bridge']['cancelled_removed']:,} cancelled + {R['bridge']['refund_rows_separated']:,} refunds.
-- **Denominators:** experiment uses all assigned users incl. zero orders;
-  repeat rate uses night customers; refund rate uses GMV of the original band.
-- **Timezone spot-check:** duplicate pairs show the same instant in UTC and IST,
-  confirming legacy_pos = UTC, app = IST.
-- **Balance checks** before trusting the experiment; fee-compliance check
-  (free group ₹0, control ₹25 at night) before interpreting lift.
+- I used AI to help me write the cleaning and analysis code, the SQL for the
+  12 questions, the experiment calculations, the dashboard code, and to plan
+  the structure of my report.
+- I also used it to go through the raw data in an organised way — order
+  status, source, city names, test orders, duplicates, refunds and timestamps
+  — before I started calculating answers.
 
-## One place AI was wrong (real, caught in this project)
-The first audit joined refunds to delivered orders on `order_id` directly and found
-**zero** matching refunds — which would have understated refunds to nil in net GMV.
-Inspection showed refund IDs carry a `-R` suffix (`O0306630-R`) and are timestamped
-exactly 6 hours after the original order. Fix: strip `-R`, link to the base order,
-attribute city/night band/launch window from the original. A second near-miss:
-exact-row dedupe finds only 1,133 duplicates; the correct order_id dedupe removes
-{A['q10_duplicates_removed']:,}, because cross-system copies differ in city spelling and
-timestamp representation. Both errors were caught by profiling, not by trusting
-the first query. A later independent QA pass also caught three presentation
-errors — an exact-duplicate subset count computed after numeric conversion
-(2,155 instead of the raw-string 1,133), city-variant rows undercounted by
-case-insensitive comparison (77,694 instead of 102,359), and the HTML report
-showing raw Markdown — all fixed and re-tested before submission.
+## How I checked the numbers
 
-## Decisions not delegated to AI
-Duplicate definition, refund attribution, margin formula (brief vs refund-adjusted
-sensitivity), experiment estimand (ITT), and the keep/shrink recommendation were
-decided from the brief, cost sheet and evidence — AI implemented and checked them.
+- **SQL vs Python:** I calculated all 12 answers in Python (`src/build.py`) and
+  again in SQL from the raw files (`sql/cleaning.sql`, `sql/answers.sql`).
+  `tests/test_sql.py` checks that they match, and they do.
+- **Row count check:** {R['bridge']['raw_rows']:,} raw rows =
+  {R['bridge']['clean_delivered']:,} clean delivered +
+  {R['bridge']['duplicates_removed']:,} duplicates +
+  {R['bridge']['test_orders_removed']:,} test +
+  {R['bridge']['cancelled_removed']:,} cancelled +
+  {R['bridge']['refund_rows_separated']:,} refund rows.
+- **Correct denominators:** for the experiment I counted all assigned users,
+  including users with zero orders. For repeat rate I counted night customers.
+  For refund rate I used GMV of the original order's band.
+- **Timezone check:** duplicate order pairs show the same time written in UTC
+  and IST, which confirmed that legacy POS rows are in UTC and app rows are in
+  IST.
+- **Experiment checks:** I checked that both groups were similar before launch
+  and that fees were charged correctly (free group ₹0, control ₹25 at night)
+  before I trusted the experiment result.
+
+## One place AI was wrong, and how I caught it
+
+In my first check, I joined refund rows to delivered orders using order_id
+directly and found **zero** matching refunds. That would have made refunds
+look like nil in net GMV. When I looked at the refund rows myself, I saw the
+IDs have a `-R` at the end (for example `O0306630-R`) and they come exactly
+6 hours after the original order. So I fixed it: remove the `-R`, link the
+refund to the original order, and take city, night/day band and launch period
+from the original order.
+
+One more near-miss: removing only exact duplicate rows finds 1,133 duplicates,
+but the correct number is {A['q10_duplicates_removed']:,}, because the app copy
+and legacy POS copy of the same order differ in city spelling and time format.
+I caught both problems by checking the raw data myself instead of trusting the
+first query.
+
+In a later check I also found three small mistakes and fixed them: an
+exact-duplicate count calculated after converting numbers (2,155 instead of
+the correct 1,133), city-variant rows undercounted because of case-insensitive
+comparison (77,694 instead of 102,359), and the HTML report showing raw
+Markdown. I fixed and re-tested all three before submission.
+
+## Decisions I took myself
+
+I decided the duplicate definition, how to link refunds, which margin formula
+to show as the main answer, counting all assigned users in the experiment, and
+my final keep/reduce recommendation. I took these decisions from the brief,
+the cost sheet and the numbers I found. AI helped me implement and check them,
+but the decisions are mine.
 """
 (REP / 'ai-judgment.md').write_text(ai)
 
-walk = f"""# Walkthrough notes (easy English)
+walk = f"""# My walkthrough notes (easy English)
 
-## 3-line summary
-Zippto night delivery loses {inr(-K['night_margin_per_order'])} per order because small baskets
-({inr(K['night_aov'])} AOV) cannot cover rider + keeping 16 stores open all night.
-Free delivery lifted night orders +{E['lift_pct']}%, but margin per user got worse and the
-lift decayed to ~0 by week 8. Keep night only where density pays (Bengaluru first),
-charge a night fee/minimum basket, and shrink Hyderabad & Gurugram night stores.
+## My 3-line summary
 
-## Likely questions
-**How did you clean duplicates?** Same order_id appears twice — once from app, once
-from legacy POS. Business fields are identical; only city spelling and timestamp
-format differ (UTC vs IST of the same instant). I kept one per order_id: removed
-{A['q10_duplicates_removed']:,}. Exact-match dedupe would miss most of them.
+Zippto night delivery loses {inr(-K['night_margin_per_order'])} per order
+because night baskets are small ({inr(K['night_aov'])} AOV) and cannot cover
+the rider cost plus keeping 16 stores open all night. Free delivery increased
+night orders by +{E['lift_pct']}%, but margin per user became worse and the
+effect became almost zero by week 8. So I suggest keeping night delivery only
+where enough orders come in (Bengaluru first), charging a night fee or minimum
+basket, and reducing night stores in Hyderabad and Gurugram.
 
-**Timezone?** legacy_pos rows end with Z = UTC, {A['q11_utc_rows']:,} rows. I converted
-+5:30 to IST before applying the 00:00–04:00 night rule. Example: 20:30 UTC = 02:00 IST = night.
+## Questions I may get, and my answers
 
-**Refunds?** Separate negative rows with `-R` in the ID, 6 hours after the order.
-I linked them back to the original order, so a 1 AM order refunded at 7 AM still
-counts as a night refund. Night refund rate {K['night_refund_rate_pct']}%, day {K['day_refund_rate_pct']}%.
+**How did you clean duplicates?** The same order_id comes twice — once from
+the app and once from the old POS system. Order details are the same; only
+city spelling and time format differ (UTC vs IST for the same time). I kept
+one row per order_id and removed {A['q10_duplicates_removed']:,}. Removing
+only exact matching rows would miss most duplicates.
 
-**Margin formula?** Net revenue = 22% × (GMV − discount) + delivery fee. Minus rider
-(₹58 at night), packaging ₹7, and night-store cost: 16 stores × 56 nights × ₹2,300
-÷ {K['night_orders']:,} night orders = {inr(B['alloc_per_night_order'])}/order. Result: night
-{inr(K['night_margin_per_order'])}, day +{inr(K['day_margin_per_order'])}. Break-even is
-{B['breakeven_orders_per_store_night']} orders/store-night; actual is {B['actual_orders_per_store_night']}.
+**What did you do about time zones?** Legacy POS rows end with Z, which means
+UTC. There were {A['q11_utc_rows']:,} such rows. I converted them to IST by
+adding 5 hours 30 minutes before applying the 00:00–04:00 night rule.
+Example: 20:30 UTC = 02:00 IST, so it is a night order.
 
-**Could the experiment be wrong?** Randomisation is balanced (pre-launch behaviour
-almost identical), fees complied perfectly, lift CI is +{E['lift_ci_low_pct']}% to
-+{E['lift_ci_high_pct']}% so orders really rose. But margin/user fell and lift decayed
-weekly {weekly_exp} — so free delivery is not profitable or durable. Caveat: 8 weeks
-cannot measure long-term retention.
+**What did you do about refunds?** Refunds are separate negative rows with
+`-R` in the ID, coming 6 hours after the order. I linked them back to the
+original order, so a 1 AM order refunded at 7 AM still counts as a night
+refund. Night refund rate is {K['night_refund_rate_pct']}% and day is
+{K['day_refund_rate_pct']}%.
 
-**Forecast?** Backtested on the last 2 weeks; chosen model MAPE
+**What is your margin formula?** Net revenue = 22% × (GMV − discount) +
+delivery fee. From that I subtract rider cost (₹58 at night), packaging ₹7,
+and night store cost: 16 stores × 56 nights × ₹2,300 ÷
+{K['night_orders']:,} night orders = {inr(B['alloc_per_night_order'])} per
+order. Final result: night {inr(K['night_margin_per_order'])}, day
++{inr(K['day_margin_per_order'])}. Break-even is
+{B['breakeven_orders_per_store_night']} orders per store per night; actual is
+{B['actual_orders_per_store_night']}.
+
+**Could the experiment result be wrong?** Both groups were similar before
+launch and fees were charged correctly, and the lift confidence interval
+(+{E['lift_ci_low_pct']}% to +{E['lift_ci_high_pct']}%) shows orders really
+increased. But margin per user became worse and weekly lift fell
+({weekly_exp}), so free delivery is not profitable and the effect did not
+last. One limitation: 8 weeks cannot show long-term customer retention.
+
+**How did you forecast?** I tested my methods on past weeks first. The method
+I picked had MAPE
 {R['forecast']['backtest']['candidates_mape_pct'][R['forecast']['backtest']['chosen_model']]}%.
-Trend is {R['forecast']['trend_pct_per_week']}%/week. Intervals are shown; it assumes no price changes.
+Demand trend is {R['forecast']['trend_pct_per_week']}% per week. I have shown
+the forecast range in the dashboard, and it assumes prices do not change.
 
-**Why is Hyderabad worst, not Gurugram?** Each city carries its own night-store
-cost: Hyderabad spreads 4 stores × 56 nights × ₹2,300 over only 5,061 night
-orders (₹101.80/order), Gurugram over 5,239 (₹98.34). If store cost were pooled
-nationally per order, Gurugram would look worst — but the cost is incurred
-city by city, so city allocation is the decision-relevant view.
+**Why is Hyderabad worst, not Gurugram?** Each city pays for its own night
+stores. Hyderabad shares 4 stores × 56 nights × ₹2,300 over only 5,061 night
+orders (₹101.80 per order). Gurugram shares the same store cost over 5,239
+orders (₹98.34 per order). If I pooled store cost across all cities, Gurugram
+would look worst, but stores are paid city by city, so my city-wise method is
+the right way to decide.
 
-**Is night service really better?** On-time is 80.31% night vs 66.58% day, but
-the promise is easier at night (15 min vs 10 min). I report it as asked and
-flag the different promise instead of claiming better operations.
+**Is night service really better?** On-time is 80.31% at night and 66.58% in
+the day, but the promise is easier at night (15 minutes vs 10 minutes). I
+reported the numbers as asked and clearly mentioned the different promise
+instead of claiming night operations are better.
 
-**What if refunds count in margin?** Headline follows the brief formula.
-Refund-adjusted night margin is -₹24.36/order — worse, same decision.
+**What if refunds are included in margin?** My main margin follows the brief
+formula. If refunds are included, night margin is -₹24.36 per order. It
+becomes worse, and my decision stays the same.
 
-**Why repeat rate so high?** 85.72% is 7,687 of 8,968 night customers with 2+
-night orders in 8 weeks. It is a loyal niche, but loyalty at a loss per order
-does not pay the store cost.
+**Why is repeat rate so high?** 85.72% means 7,687 of 8,968 night customers
+ordered 2 or more times in 8 weeks. Night customers are loyal, but loyalty
+alone does not pay the store cost when every order loses money.
 
-## 3-minute demo script
-1. Hero + KPIs: night margin vs day margin. 2. City chart: Bengaluru vs Hyderabad.
-3. Experiment: lift up, margin/user down, novelty decay. 4. Simulator: add ₹22 fee
-or cut stores → break-even. 5. 12 answers + data-quality ledger.
+## How I will demo my dashboard (3 minutes)
+
+1. First I will show the top numbers: night margin vs day margin.
+2. Then the city chart: Bengaluru close to break-even, Hyderabad far below.
+3. Then the experiment tab: orders went up, margin per user went down, and
+   the effect faded week by week.
+4. Then the simulator: I will add about ₹22 fee, and also reduce stores, to
+   show how night can reach break-even.
+5. Finally the 12 answers tab and data quality tab, to show my answers and
+   how I cleaned the data.
 """
 (REP / 'walkthrough.md').write_text(walk)
 
-submission = f"""# Submission
+submission = f"""# My submission
 
 - Repository (public): {REPO}
 - Live dashboard: {DASH}
 - Report (HTML): {DASH}report.html
 - Report (PDF): {DASH}report.pdf
 - CFO memo: {REPO}/blob/main/report/cfo-memo.md
-- AI judgment: {REPO}/blob/main/report/ai-judgment.md
+- AI judgment note: {REPO}/blob/main/report/ai-judgment.md
 - SQL: {REPO}/blob/main/sql/answers.sql · Notebook: {REPO}/blob/main/notebook/analysis.ipynb
 
 ## What I built (3 lines)
-A reproducible cleaning + unit-economics + experiment pipeline (Python and SQL,
-cross-checked) answering all 12 questions on 316,981 clean delivered orders.
-A live dashboard with city/hour/week/group filters, CFO simulator, forecast,
-halo analysis and ask-the-data. Finding: night loses {inr(-K['night_margin_per_order'])}/order and
-free delivery buys decaying orders at worse margin — keep night only where
-density pays, charge a fee/minimum basket, shrink Hyderabad & Gurugram first.
+
+I cleaned the data, answered all 12 questions in Python and SQL and checked
+that both match, using 316,981 clean delivered orders. I made a live dashboard
+with city, hour, week and experiment group filters, a simulator, forecast,
+daytime halo check and ask-the-data box. My finding is that night orders lose
+{inr(-K['night_margin_per_order'])} per order and free delivery increased
+orders only for a short time while making margin worse, so Zippto should keep
+night delivery only where enough orders come in, charge a fee or minimum
+basket, and reduce Hyderabad and Gurugram night stores first.
 """
 (REP / 'submission.md').write_text(submission)
 
