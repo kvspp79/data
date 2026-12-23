@@ -249,7 +249,94 @@ the numbers match everywhere.
   only from my calculated numbers and says it does not know for other
   questions, so it will not make up numbers.
 
-## 8. Risks and limitations
+## 8. Robustness — what would have to change, and my 30–60–90 day plan
+
+I checked how sensitive night margin is to each lever, one at a time.
+Today margin is -₹21.52 per night order.
+
+| Lever | Change I tested | Margin (bad side) | Margin (good side) | Break-even from this lever alone |
+|---|---|---:|---:|---|
+| Orders per store-night | ±20% volume, same 16 stores | -₹39.08 | -₹9.82 | 47.22 orders/store-night (now 32.75) |
+| Night store cost | ±20% of ₹2,300/store-night | -₹35.57 | -₹7.48 | ₹1,595/store-night (30.6% lower) |
+| Rider cost | ±20% of night rider cost/order | -₹33.12 | -₹9.92 | ₹36.48/order (37.1% lower) |
+| Basket size (AOV) | ±10% of night AOV | -₹31.97 | -₹11.07 | AOV ₹572.90 (20.6% higher) |
+| Delivery fee | ±₹10/order | -₹31.52 | -₹11.52 | avg fee ₹33.10/order (+₹21.52) |
+
+My reading: no single realistic change fixes the night. Even 20% more
+orders per store, 20% lower store cost, or ₹10 more fee per order still
+leaves margin negative. Order density and store cost move margin the most,
+so my plan combines a fee/minimum basket with fewer, denser night stores.
+
+I also put a confidence interval on night margin. Resampling whole
+store-nights (each one carrying its full ₹2,300 cost), margin is
+-₹21.52 per order with a 95% interval of
+-₹23.30 to -₹19.81. The
+whole interval is below zero, so I am confident the night really loses
+money — this is not just noise from a few bad orders.
+
+Next I ranked every night store by charging each store its own
+₹2,300/night. Break-even is 47.22 orders
+per store-night.
+
+| Store | City | Orders/store-night | Margin/order | My call |
+|---|---|---:|---:|---|
+| SHYD02 | Hyderabad | 22.14 | -₹54.05 | Shrink first |
+| SHYD00 | Hyderabad | 22.5 | -₹53.82 | Shrink first |
+| SGUR00 | Gurugram | 22.66 | -₹53.13 | Shrink first |
+| SHYD01 | Hyderabad | 22.55 | -₹52.31 | Shrink first |
+| SGUR01 | Gurugram | 23.93 | -₹50.33 | Shrink first |
+| SGUR03 | Gurugram | 23.61 | -₹50.14 | Shrink first |
+| SGUR02 | Gurugram | 23.36 | -₹49.11 | Shrink first |
+| SHYD03 | Hyderabad | 23.18 | -₹48.53 | Shrink first |
+| SMUM03 | Mumbai | 40.09 | -₹11.61 | Watch — fee/min-basket first |
+| SMUM00 | Mumbai | 38.73 | -₹10.07 | Watch — fee/min-basket first |
+| SMUM01 | Mumbai | 40.14 | -₹9.78 | Watch — fee/min-basket first |
+| SMUM02 | Mumbai | 41.27 | -₹6.29 | Watch — fee/min-basket first |
+| SBEN02 | Bengaluru | 44.54 | -₹2.75 | Watch — fee/min-basket first |
+| SBEN00 | Bengaluru | 44.95 | -₹2.36 | Watch — fee/min-basket first |
+| SBEN03 | Bengaluru | 44.12 | -₹2.28 | Watch — fee/min-basket first |
+| SBEN01 | Bengaluru | 46.21 | ₹0.25 | Keep |
+
+Only one store (SBEN01, Bengaluru) is above break-even. All Hyderabad and
+Gurugram night stores are shrink-first — they get only about 22–24 orders
+per store-night, roughly half of break-even. Mumbai and the other Bengaluru
+stores are close enough that a fee or minimum basket can plausibly fix them.
+
+**My 30–60–90 day plan.** First, my fee test design: three arms
+(A: ₹25 flat night fee; B: ₹15 fee + ₹549 minimum basket; C: current pricing (control)), randomised by user
+within each city, run for 4 full weeks. My main metric is contribution
+margin per assigned user, counting users who never order — the same honest
+denominator I used for the free-delivery experiment. With the margin/user
+variation I measured, about
+750 users
+per arm can detect a ₹10 margin/user difference.
+
+**Days 0–30 — stop the leak**
+
+- End blanket free delivery; keep the ₹25 control fee as the default night fee.
+- Freeze new night stores; publish the store ranking to city teams.
+- Start the fee/min-basket test in Bengaluru and Mumbai only.
+
+Guardrails: Night on-time ≥ 75%, refund rate ≤ 3.5% of GMV, conversion drop vs control < 3 pp. Stop rule: Stop an arm early if margin/user is below control after 2 weeks with the CI fully below zero.
+
+**Days 31–60 — shrink where density cannot pay**
+
+- Cut night hours or close the Shrink-first stores in Hyderabad and Gurugram; move their demand to the nearest kept store.
+- Roll the winning fee arm to Hyderabad/Gurugram kept stores only.
+- Re-measure orders/store-night weekly against the 47.22 break-even.
+
+Guardrails: Kept stores stay ≥ 40 orders/store-night; day orders/user does not fall (halo check). Stop rule: Any kept store below 35 orders/store-night for 2 straight weeks loses night hours.
+
+**Days 61–90 — scale only what pays**
+
+- Expand night only in stores at/above break-even density for 4 straight weeks.
+- Negotiate rider/store cost using the sensitivity table: volume density first, store cost second.
+- Decide city by city: keep, shrink, or exit night, with margin/user as the score.
+
+Guardrails: Night margin/order ≥ ₹0 in each kept city; repeat rate does not drop below 80%. Stop rule: Exit night in any city still below −₹10/order after fee + shrink actions.
+
+
+## 9. Risks and limitations
 
 - I used the costs from the given cost sheet. Rider cost is fixed per order by
   hour, and store cost is fixed per night. In real life these costs can change.
@@ -262,7 +349,7 @@ the numbers match everywhere.
   fee, demand will change — the experiment shows people do react to the fee,
   even if the effect became smaller over time.
 
-## 9. How to run my work again
+## 10. How to run my work again
 
 Run `python3 src/build.py` (you need the dataset files in `data/raw/`). This
 creates my results in `outputs/` and dashboard data in `docs/data.json`. Then
