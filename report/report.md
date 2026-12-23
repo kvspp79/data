@@ -242,6 +242,39 @@ the numbers match everywhere.
   compared to 3.91%
   for just repeating last week). Night demand is slowly falling, about
   -1.37% per week.
+- **City forecast + decision prediction:** I also forecast the next 4 weeks
+  city by city. For each city I tested the same 4 simple methods by
+  rolling-origin backtest (train on 4 or 6 weeks, predict the next 2 weeks)
+  and picked the method with the lowest weekly error; then I scaled the city
+  forecasts so they add up exactly to my national forecast. Weekly totals are
+  easier to predict than single days, so I show both errors honestly.
+
+| City | Method I picked | Next 4 weeks orders | 80% range | Backtest error (weekly) | Margin/order if nothing changes |
+|---|---|---:|---:|---:|---:|
+| Bengaluru | last-week repeat | 4,754 | 4,595–4,939 | 1.3% | -₹4.80 |
+| Mumbai | 2-week day-of-week mean | 4,312 | 4,150–4,512 | 2.16% | -₹11.73 |
+| Gurugram | last-week repeat | 2,405 | 2,323–2,500 | 2.82% | -₹59.43 |
+| Hyderabad | 2-week day-of-week mean | 2,348 | 2,247–2,470 | 2.47% | -₹60.06 |
+
+  Then I predicted margin per night order for the next 4 weeks under four
+  decisions. For the ₹25 fee, I took the demand fall from my own experiment:
+  if everyone paid the control fee, volume falls about
+  3.6% on last-4-week rates (cautious
+  bound 6.9% on the full experiment).
+  For shrinking, I assume 85% of Hyderabad/Gurugram demand stays with the
+  remaining stores (range 70–100%). Basket and rider cost stay as measured.
+
+| Decision (next 4 weeks) | Orders | Predicted margin/order | Range | Total contribution |
+|---|---:|---:|---:|---:|
+| A. Do nothing (16 stores, fee mix as today) | 13,819 | **-₹25.86** | -₹28.68 to -₹22.75 | -₹357,332 |
+| B. ₹25 night fee for everyone (16 stores) | 13,321 | **-₹15.22** | -₹21.03 to -₹12.00 | -₹202,803 |
+| C. Shrink Hyderabad + Gurugram to 2 night stores each (12 stores) | 13,106 | **-₹10.26** | -₹15.99 to -₹7.80 | -₹134,420 |
+| D. B + C combined — my recommendation | 12,634 | **₹0.96** | -₹7.39 to ₹3.51 | ₹12,172 |
+
+  My reading: Next 4 weeks, doing nothing loses about ₹25.86 per night order. Fee alone and shrink alone improve it but stay negative; only the combined move (₹25 fee + shrink Hyderabad/Gurugram) is predicted to cross zero. The combined range still includes negative
+  values, so I am not promising profit — I am saying this is the only move
+  predicted to reach break-even, and it must be tested with the guardrails in
+  my 30–60–90 day plan.
 - **Simulator:** in the dashboard, you can change delivery fee, basket size,
   rider cost and number of night stores and immediately see margin per order,
   total contribution and break-even orders per store-night.

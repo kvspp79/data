@@ -48,8 +48,11 @@ last. One limitation: 8 weeks cannot show long-term customer retention.
 **How did you forecast?** I tested my methods on past weeks first. The method
 I picked had MAPE
 2.57%.
-Demand trend is -1.37% per week. I have shown
-the forecast range in the dashboard, and it assumes prices do not change.
+Demand trend is -1.37% per week. I also
+forecast each city separately with rolling-origin backtests and predicted
+margin under four decisions: do nothing, ₹25 fee, shrink Hyderabad/Gurugram,
+and both together. Only the combined move is predicted to cross zero, and I
+show the range and assumptions in the Bonus tab.
 
 **Why is Hyderabad worst, not Gurugram?** Each city pays for its own night
 stores. Hyderabad shares 4 stores × 56 nights × ₹2,300 over only 5,061 night
