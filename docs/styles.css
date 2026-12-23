@@ -232,3 +232,21 @@ input[type="range"]{width:100%;accent-color:var(--teal);height:32px;cursor:point
 .city-link:hover{color:var(--rose-dark)}
 .effect-list{margin:8px 0;padding-left:20px}
 .effect-list li{margin-bottom:5px}
+
+/* ---------- Robustness: tornado, store ranking, playbook ---------- */
+.tornado{display:grid;gap:12px}
+.tornado-row{display:grid;gap:4px}
+.tornado-label{display:flex;justify-content:space-between;gap:10px;font-size:.9rem}
+.tornado-label .change{color:var(--muted);font-size:.82rem}
+.tornado-track{position:relative;height:18px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.tornado-bar{position:absolute;top:2px;bottom:2px;background:var(--rose);border-radius:4px;opacity:.85}
+.tornado-base{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--deep)}
+.tornado-vals{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.ci-note{margin-top:14px;font-size:.92rem}
+.playbook{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.playbook-phase{border:1px solid var(--line);border-radius:var(--radius-s);padding:16px;background:var(--bg)}
+.playbook-phase h4{margin:0 0 8px}
+.playbook-phase ul{margin:0 0 10px;padding-left:18px}
+.playbook-phase li{margin-bottom:6px;font-size:.92rem}
+.playbook-phase p{font-size:.87rem;color:var(--muted);margin:6px 0}
+@media (max-width:1020px){.playbook{grid-template-columns:1fr}}

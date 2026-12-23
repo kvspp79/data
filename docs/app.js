@@ -804,6 +804,50 @@ function renderAnswers() {
     : emptyState("The 12 answers will appear here once they are in data.json.");
 }
 
+/* ---------------- robustness: tornado, stores, playbook ---------------- */
+function renderRobustness() {
+  const rb = DATA.robustness || {};
+  const rows = arr(rb.tornado);
+  const base = num(rb.base_margin_per_order);
+  if (rows.length && base !== null) {
+    const lo = Math.min(...rows.map(r => num(r.margin_adverse))) - 3;
+    const hi = 2;
+    const pct = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
+    $("#tornado-body").innerHTML = `<div class="tornado">` + rows.map(r =>
+      `<div class="tornado-row">
+        <div class="tornado-label"><strong>${esc(r.lever)}</strong><span class="change">${esc(r.change)}</span></div>
+        <div class="tornado-track" role="img" aria-label="${esc(r.lever)}: margin ${esc(fmtINR(r.margin_adverse))} to ${esc(fmtINR(r.margin_favourable))}">
+          <div class="tornado-bar" style="left:${pct(num(r.margin_adverse))};width:calc(${pct(num(r.margin_favourable))} - ${pct(num(r.margin_adverse))})"></div>
+          <div class="tornado-base" style="left:${pct(base)}" title="Today ${esc(fmtINR(base))}"></div>
+        </div>
+        <div class="tornado-vals"><span>${esc(fmtINR(r.margin_adverse))}</span><span>break-even alone: ${esc(r.breakeven_alone)}</span><span>${esc(fmtINR(r.margin_favourable))}</span></div>
+      </div>`).join("") + `</div>` +
+      (rb.margin_ci ? `<p class="ci-note">Night margin is <strong>${esc(fmtINR(rb.margin_ci.estimate))}/order</strong> ` +
+        `(95% CI ${esc(fmtINR(rb.margin_ci.ci_low))} to ${esc(fmtINR(rb.margin_ci.ci_high))}, cluster bootstrap over store-nights). ` +
+        `The whole interval is below zero, so the loss is not sampling noise. ${esc(rb.interpretation || "")}</p>` : "");
+  } else $("#tornado-body").innerHTML = emptyState("Sensitivity analysis will appear once it is in data.json.");
+  const stores = arr(rb.store_ranking);
+  $("#store-table").innerHTML = stores.length
+    ? `<table><thead><tr><th scope="col">Store</th><th scope="col">City</th><th scope="col">Orders / store-night</th><th scope="col">Margin / order</th><th scope="col">My call</th></tr></thead><tbody>` +
+      stores.map(s => `<tr><td>${esc(s.store_id)}</td><td>${esc(s.city)}</td><td>${esc(fmtNum(s.orders_per_store_night, 2))}</td>
+        <td class="${signClass(s.margin_per_order)}">${esc(fmtINR(s.margin_per_order))}</td>
+        <td><span class="badge${String(s.action).startsWith("Shrink") ? " rose" : ""}">${esc(s.action)}</span></td></tr>`).join("") +
+      "</tbody></table>"
+    : emptyState("Store ranking will appear once it is in data.json.");
+  const pb = rb.playbook || {};
+  const phases = arr(pb.phases);
+  $("#playbook-body").innerHTML = phases.length
+    ? `<div class="playbook">` + phases.map(p =>
+        `<div class="playbook-phase"><h4>${esc(p.phase)}</h4><ul>` +
+        arr(p.actions).map(a => `<li>${esc(a)}</li>`).join("") + `</ul>` +
+        `<p><strong>Guardrails:</strong> ${esc(p.guardrails)}</p>` +
+        `<p><strong>Stop rule:</strong> ${esc(p.kill_criteria)}</p></div>`).join("") + `</div>` +
+      (pb.test_design ? `<p class="ci-note">Fee test: ${arr(pb.test_design.arms).map(esc).join(" · ")}. ` +
+        `${esc(pb.test_design.randomisation)} Primary metric: ${esc(pb.test_design.primary_metric)} ` +
+        `About ${esc(fmtInt(pb.test_design.users_per_arm_for_rs10_margin_user))} users per arm detects a ₹10 margin/user difference.</p>` : "")
+    : emptyState("The 30–60–90 day plan will appear once it is in data.json.");
+}
+
 /* ---------------- bonus: forecast, halo, ask ---------------- */
 function renderBonus() {
   const fc = arr(DATA.forecast);
@@ -924,6 +968,17 @@ function askData(raw) {
         ". Full ledger with fixes is on the Data quality tab.",
         src: "Data-quality log" };
     }],
+    [/sensitivity|tornado|which lever|what moves|robust|confidence interval|store ranking|which store|shrink|playbook|30.60.90|plan/, () => {
+      const rb = DATA.robustness || {};
+      if (!arr(rb.tornado).length) return null;
+      const top = rb.tornado[0];
+      const shrink = arr(rb.store_ranking).filter(x => String(x.action).startsWith("Shrink"));
+      return { text: `The biggest lever is ${top.lever.toLowerCase()} (${top.change}): margin moves ${fmtINR(top.margin_adverse)} to ${fmtINR(top.margin_favourable)} per order, still below zero. ` +
+        `Night margin 95% CI is ${fmtINR(rb.margin_ci.ci_low)} to ${fmtINR(rb.margin_ci.ci_high)}. ` +
+        `${shrink.length} stores are shrink-first (${shrink.map(x => x.store_id).join(", ")}). ` +
+        `My 30-60-90 plan is on the Unit economics tab.`,
+        src: "Robustness analysis, Unit economics tab" };
+    }],
     [/decision|recommend|should we|keep|shut|close/, () => {
       const decision = (DATA.meta || {}).decision || (DATA.meta || {}).decision_headline;
       return decision ? { text: String(decision), src: "Decision headline" } : null;
@@ -977,6 +1032,7 @@ function renderAll() {
   waterfall($("#chart-waterfall-night"), (DATA.margin_waterfall || {}).night, "Waterfall of contribution margin per night order");
   waterfall($("#chart-waterfall-day"), (DATA.margin_waterfall || {}).day, "Waterfall of contribution margin per day order");
   renderSimulator();
+  renderRobustness();
   renderExperiment();
   renderDq();
   renderAnswers();

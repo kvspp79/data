@@ -6,7 +6,7 @@
 <meta name="description" content="Zippto Night Owl — midnight–4 AM grocery launch: unit economics, free-delivery experiment, data quality and the 12 business answers.">
 <meta name="color-scheme" content="light">
 <title>Zippto Night Owl — Decision Dashboard</title>
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to dashboard</a>
@@ -135,6 +135,25 @@
           <div id="sim-assumptions"></div>
         </details>
       </article>
+
+      <div class="grid-2">
+        <article class="panel">
+          <h3>What moves night margin most?</h3>
+          <p class="hint">Sensitivity of margin per night order to each lever. The line marks today’s margin; every bar stays below zero, so no single lever fixes the night alone.</p>
+          <div id="tornado-body"></div>
+        </article>
+        <article class="panel">
+          <h3>Night stores: keep, watch, shrink first</h3>
+          <p class="hint">Each store charged its own ₹2,300/night. Break-even is 47.22 orders per store-night.</p>
+          <div class="table-scroll" id="store-table"></div>
+        </article>
+      </div>
+
+      <article class="panel">
+        <h3>My 30–60–90 day plan</h3>
+        <p class="hint">What I would do next, with guardrails and clear stop rules.</p>
+        <div id="playbook-body"></div>
+      </article>
     </section>
 
     <!-- EXPERIMENT -->
@@ -208,6 +227,6 @@
 </div>
 
 <noscript><p class="wrap noscript">This dashboard needs JavaScript to load <code>data.json</code> and draw its charts. The underlying answers are in the project report.</p></noscript>
-<script src="app.js?v=3" defer></script>
+<script src="app.js?v=4" defer></script>
 </body>
 </html>
