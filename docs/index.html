@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Zippto Night Owl — midnight–4 AM grocery launch: unit economics, free-delivery experiment, data quality and the 12 business answers.">
+<meta name="color-scheme" content="light">
+<title>Zippto Night Owl — Decision Dashboard</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to dashboard</a>
+
+<header class="hero">
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="moon" aria-hidden="true"></span> Zippto · Night Owl · 00:00–04:00 IST</p>
+      <h1 id="hero-title">Should Zippto keep the lights on after midnight?</h1>
+      <p class="hero-sub" id="hero-subtitle">10-minute grocery, launched 28 September 2026 in four cities — what the night orders earn, what free delivery really bought, and what to do next.</p>
+      <p class="decision" id="hero-decision" hidden></p>
+      <p class="hero-meta" id="hero-meta">Loading data.json…</p>
+    </div>
+    <div class="hero-card" aria-label="Launch facts">
+      <dl>
+        <div><dt>Launch</dt><dd id="fact-launch">28 Sep 2026</dd></div>
+        <div><dt>Night window</dt><dd>00:00–04:00 IST</dd></div>
+        <div><dt>Cities</dt><dd id="fact-cities">4 cities</dd></div>
+        <div><dt>Experiment</dt><dd>Free delivery vs control</dd></div>
+      </dl>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- Filters + KPIs stay visible above the tabs so their effect is always in view -->
+  <section class="panel filter-panel" aria-labelledby="filter-heading">
+    <div class="panel-head">
+      <h2 id="filter-heading">Explore a slice</h2>
+      <p class="hint" id="filter-hint">Filters recompute the KPI cards below from aggregated cells in <code>data.json</code>.</p>
+    </div>
+    <form class="filters" id="filters" autocomplete="off">
+      <label>City
+        <select id="f-city" name="city"><option value="all">All cities</option></select>
+      </label>
+      <label>Hour band
+        <select id="f-band" name="hour_band"><option value="all">All hour bands</option></select>
+      </label>
+      <label>Week starting
+        <select id="f-week" name="week_start"><option value="all">All weeks</option></select>
+      </label>
+      <label>Experiment group
+        <select id="f-group" name="group"><option value="all">All customers</option></select>
+      </label>
+      <button type="button" class="btn btn-ghost" id="f-reset">Reset</button>
+    </form>
+    <p class="filter-status" id="filter-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section aria-labelledby="kpi-heading">
+    <div class="section-head">
+      <h2 id="kpi-heading">Headline KPIs</h2>
+      <p class="hint" id="kpi-mode">Since launch · night vs day</p>
+    </div>
+    <div class="kpi-grid" id="kpi-grid"></div>
+  </section>
+
+  <nav class="tabs" aria-label="Dashboard sections">
+    <div role="tablist" aria-label="Sections" id="tablist">
+      <button role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
+      <button role="tab" id="tab-economics" aria-controls="panel-economics" aria-selected="false" tabindex="-1">Unit economics</button>
+      <button role="tab" id="tab-experiment" aria-controls="panel-experiment" aria-selected="false" tabindex="-1">Experiment</button>
+      <button role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Data quality</button>
+      <button role="tab" id="tab-answers" aria-controls="panel-answers" aria-selected="false" tabindex="-1">12 answers</button>
+      <button role="tab" id="tab-bonus" aria-controls="panel-bonus" aria-selected="false" tabindex="-1">Bonus</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <!-- OVERVIEW -->
+    <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
+      <div class="grid-2">
+        <article class="panel">
+          <h3>Night vs day, at a glance</h3>
+          <p class="hint">Same definitions for both columns. Night = 00:00–04:00 IST.</p>
+          <div id="compare-table"></div>
+        </article>
+        <article class="panel">
+          <h3>Weekly orders — night vs day</h3>
+          <p class="hint">Is the night habit growing, or was launch week a spike?</p>
+          <div class="chart" id="chart-weekly"></div>
+        </article>
+        <article class="panel">
+          <h3>Margin per night order, by city</h3>
+          <p class="hint">Contribution margin per order. Bars left of zero lose money on every night order.</p>
+          <div class="chart" id="chart-city-margin"></div>
+        </article>
+        <article class="panel">
+          <h3>Margin per order, by hour band</h3>
+          <p class="hint">Where in the day (and night) does an order actually pay?</p>
+          <div class="chart" id="chart-hour-margin"></div>
+        </article>
+      </div>
+      <article class="panel">
+        <h3>Cities in detail</h3>
+        <div class="table-scroll" id="city-table"></div>
+      </article>
+    </section>
+
+    <!-- UNIT ECONOMICS -->
+    <section role="tabpanel" id="panel-economics" aria-labelledby="tab-economics" tabindex="0" hidden>
+      <div class="grid-2">
+        <article class="panel">
+          <h3>Margin waterfall — night order</h3>
+          <p class="hint">From goods margin to contribution, one average night order.</p>
+          <div class="chart" id="chart-waterfall-night"></div>
+        </article>
+        <article class="panel">
+          <h3>Margin waterfall — day order</h3>
+          <p class="hint">The same build-up for an average day order, for comparison.</p>
+          <div class="chart" id="chart-waterfall-day"></div>
+        </article>
+      </div>
+
+      <article class="panel simulator" aria-labelledby="sim-heading">
+        <div class="panel-head">
+          <h3 id="sim-heading">CFO simulator — what would make the night pay?</h3>
+          <p class="hint">Move a lever; margin per order, total contribution and break-even update instantly. Defaults come from <code>data.json</code>.</p>
+        </div>
+        <div class="sim-grid">
+          <div class="sim-controls" id="sim-controls"></div>
+          <div class="sim-results" id="sim-results" aria-live="polite"></div>
+        </div>
+        <details class="methods-note">
+          <summary>Simulator maths &amp; assumptions</summary>
+          <div id="sim-assumptions"></div>
+        </details>
+      </article>
+    </section>
+
+    <!-- EXPERIMENT -->
+    <section role="tabpanel" id="panel-experiment" aria-labelledby="tab-experiment" tabindex="0" hidden>
+      <div id="experiment-summary"></div>
+      <div class="grid-2">
+        <article class="panel">
+          <h3>Free delivery vs control</h3>
+          <div class="table-scroll" id="experiment-table"></div>
+        </article>
+        <article class="panel">
+          <h3>Weekly lift in orders per user</h3>
+          <p class="hint">Free-delivery orders per assigned user vs control, week by week. A lift that fades is novelty; one that holds is habit.</p>
+          <div class="chart" id="chart-exp-weekly"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- DATA QUALITY -->
+    <section role="tabpanel" id="panel-quality" aria-labelledby="tab-quality" tabindex="0" hidden>
+      <article class="panel">
+        <h3>What was wrong with the raw data — and what we did</h3>
+        <p class="hint">Every fix below is applied before any number on this page is computed. Row counts are affected rows, not orders removed, unless stated.</p>
+        <div class="table-scroll" id="dq-table"></div>
+      </article>
+    </section>
+
+    <!-- 12 ANSWERS -->
+    <section role="tabpanel" id="panel-answers" aria-labelledby="tab-answers" tabindex="0" hidden>
+      <article class="panel">
+        <h3>The 12 business questions, answered</h3>
+        <p class="hint">Cleaned, delivered orders only; night = 00:00–04:00 IST; since launch = on/after 28 September 2026, unless the question says otherwise.</p>
+        <div class="table-scroll" id="answers-table"></div>
+      </article>
+    </section>
+
+    <!-- BONUS -->
+    <section role="tabpanel" id="panel-bonus" aria-labelledby="tab-bonus" tabindex="0" hidden>
+      <div class="grid-2">
+        <article class="panel">
+          <h3>Night forecast</h3>
+          <p class="hint">Actual night orders with the forecast and its uncertainty band.</p>
+          <div class="chart" id="chart-forecast"></div>
+        </article>
+        <article class="panel">
+          <h3>Halo effect</h3>
+          <p class="hint">Does free night delivery change daytime behaviour too?</p>
+          <div id="halo-body"></div>
+        </article>
+      </div>
+
+      <article class="panel ask" aria-labelledby="ask-heading">
+        <h3 id="ask-heading">Ask the data</h3>
+        <p class="hint">Plain-English answers drawn only from the metrics in <code>data.json</code> — if it is not in the data, it will say so rather than guess.</p>
+        <form id="ask-form" autocomplete="off">
+          <label class="visually-hidden" for="ask-input">Your question</label>
+          <input id="ask-input" type="text" placeholder="e.g. Which city loses most per night order?" maxlength="200">
+          <button class="btn" type="submit">Ask</button>
+        </form>
+        <div class="chips" id="ask-chips" aria-label="Suggested questions"></div>
+        <div class="ask-answer" id="ask-answer" role="status" aria-live="polite"></div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer" id="methods">
+    <h2>Methods &amp; definitions</h2>
+    <div id="definitions"></div>
+    <p class="footer-note" id="footer-note">Static dashboard — no tracking, no external requests beyond <code>data.json</code> in this folder.</p>
+  </footer>
+</div>
+
+<noscript><p class="wrap noscript">This dashboard needs JavaScript to load <code>data.json</code> and draw its charts. The underlying answers are in the project report.</p></noscript>
+<script src="app.js" defer></script>
+</body>
+</html>
