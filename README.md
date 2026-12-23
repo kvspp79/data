@@ -1,26 +1,90 @@
-# Zippto Night Owl — Are late-night orders making or losing money?
+# Zippto Night Owl — are late-night orders making or losing money?
 
-**Live dashboard:** https://kvspp79.github.io/data/
-**Report:** https://kvspp79.github.io/data/report.html · **PDF:** https://kvspp79.github.io/data/report.pdf
-**CFO memo:** [report/cfo-memo.md](report/cfo-memo.md) · **AI judgment:** [report/ai-judgment.md](report/ai-judgment.md)
+Hi, I am Praneeth. This is my project on Zippto's night delivery (12 AM to 4 AM).
+My question was simple: is Zippto making money on these night orders, or losing
+money? I cleaned the data, answered the 12 questions from the brief, checked the
+free-delivery experiment, and made a dashboard to show everything.
 
-## Answer in 30 seconds
+**Short answer: night orders lose money.** Since the night launch on 28 Sep 2026,
+one night order loses **₹21.52** on average, while one day order makes
+**+₹97.17**. My suggestion is to stop free delivery for everyone, keep night
+delivery only in Bengaluru and Mumbai with a small night fee (at least ₹22)
+and/or a minimum basket value, and reduce night stores in Hyderabad and
+Gurugram first.
 
-Night delivery (00:00–04:00 IST, launched 28 Sep 2026) **loses ₹21.52 per order**,
-while day orders earn **+₹97.17**. Night baskets are smaller (AOV ₹475.08 vs ₹575.30),
-and keeping 16 stores open all night costs ₹70.23 per night order at only
-32.75 orders/store-night (break-even: 47.22). Free delivery lifted night orders
-per assigned user by **+14.85%** (95% CI +10.29 to +19.90%), but margin per assigned
-user got worse (−₹24.59 vs −₹5.39 control) and the weekly lift decayed from
-+36.57% to −0.03% by week 8 — novelty, not habit.
+- **Dashboard (website):** https://kvspp79.github.io/data/
+- **Report:** https://kvspp79.github.io/data/report.html
+- **Report PDF:** https://kvspp79.github.io/data/report.pdf
+- **CFO memo:** [report/cfo-memo.md](report/cfo-memo.md)
+- **AI judgment note:** [report/ai-judgment.md](report/ai-judgment.md)
 
-**Recommendation:** end blanket free delivery; keep night in Bengaluru/Mumbai with a
-night fee (≥₹22) and/or minimum basket; shrink Hyderabad & Gurugram night stores
-first (Hyderabad −₹52.14/order, Gurugram −₹50.65, Mumbai −₹9.41, Bengaluru −₹1.77).
+## How to use the website
 
-## The 12 answers
+1. Open https://kvspp79.github.io/data/ in any browser. No login is needed.
+2. At the top you will see the main question and my answer, and below that the
+   main numbers (night orders, night AOV, night margin per order, on-time %,
+   refund rate, repeat rate, net GMV).
+3. Use the **filters** to see a smaller part of the data:
+   - **City** — All cities, Bengaluru, Mumbai, Gurugram or Hyderabad.
+   - **Hour band** — all hours, night (00:00–04:00), or a day band.
+   - **Week starting** — pick one week, or keep all weeks.
+   - **Experiment group** — all users, free delivery, or control.
+   After you change a filter, the numbers and charts update for that selection.
+   Press **Reset** to go back to the full numbers.
+4. Click the **tabs** to see each part of my work:
+   - **Overview** — orders and margin by city and by hour band. You can click a
+     city row in the table to filter the page to that city.
+   - **Unit economics** — how much money one order makes or loses, city by city
+     and hour by hour, plus the break-even numbers.
+   - **Experiment** — free delivery vs control: orders per user, margin per
+     user, and how the effect changed week by week.
+   - **Data quality** — every problem I found in the raw data, how many rows it
+     affected, and what I did about it.
+   - **12 answers** — my answer to each of the 12 questions.
+   - **Bonus** — daytime halo check, 4-week night demand forecast, and the
+     ask-the-data box.
+5. Try the **CFO simulator** in the Unit economics tab. Move the sliders for
+   delivery fee, basket size, rider cost and number of night stores, and see
+   how the margin per order changes. For example, add about ₹22 fee and the
+   night margin comes close to zero. When you reduce stores, I kept total
+   demand the same, so the same orders are shared by fewer stores.
+6. Try **Ask the data** in the Bonus tab. Type a simple question like
+   "night margin Hyderabad" or click one of the example questions. It only
+   answers from the numbers I calculated, so it will say it does not know
+   instead of guessing.
 
-| # | Question | Answer |
+## What I did, step by step
+
+1. **I checked the raw data first.** The orders file had 340,249 rows. I found
+   duplicate orders, timestamps in two time zones, city names written in many
+   ways, test orders, cancelled orders and refund rows mixed with normal orders.
+2. **I cleaned the data.** I kept one row per order, converted all timestamps to
+   IST, took the correct city from the store list, removed test and cancelled
+   orders, and linked refund rows back to the original order. After cleaning I
+   had **316,981 delivered orders**. The full list of problems and fixes is in
+   the Data quality tab and in my report.
+3. **I answered the 12 questions** in Python, and then I wrote the same answers
+   again in SQL from the raw files. Both gave the same answers, which is how I
+   checked my work. The SQL is in [sql/answers.sql](sql/answers.sql) and
+   [sql/cleaning.sql](sql/cleaning.sql).
+4. **I calculated margin per order** using the cost sheet: 22% of
+   (GMV − discount) + delivery fee, minus rider cost, minus ₹7 packaging, minus
+   the cost of keeping night stores open. Night orders lose ₹21.52 each,
+   mainly because 16 stores stay open all night for only about 32.75 orders
+   per store per night. Break-even needs 47.22 orders per store per night.
+5. **I checked the free-delivery experiment.** Free delivery gave +14.85% more
+   night orders per assigned user, but margin per user became worse and the
+   effect became almost zero by week 8. So it looks like people tried it
+   because it was new and free, not because it became a habit.
+6. **I did the bonus work:** checked if night users also order more in the day
+   (no clear proof), forecast night orders for the next 4 weeks, and made the
+   simulator and ask-the-data box in the dashboard.
+7. **I made the dashboard and report** from the same calculated numbers, so the
+   website, report and memo all show the same values.
+
+## My 12 answers
+
+| # | Question | My answer |
 |---|---|---|
 | 1 | Delivered orders after cleaning (16 weeks) | **316,981** |
 | 2 | Net GMV by city since launch | Bengaluru ₹32,123,772 · Mumbai ₹29,164,027 · Gurugram ₹17,017,373 · Hyderabad ₹16,815,853 |
@@ -35,94 +99,76 @@ first (Hyderabad −₹52.14/order, Gurugram −₹50.65, Mumbai −₹9.41, Ben
 | 11 | Raw UTC-timestamp rows | **102,224** |
 | 12 | Experiment orders/assigned user | Free **0.7467** · Control **0.6501** · Lift **+14.85%** |
 
-Queries: [sql/answers.sql](sql/answers.sql) (run [sql/cleaning.sql](sql/cleaning.sql) first).
-Every answer is also computed in Python and asserted equal in `tests/test_sql.py`.
+## How to run my code
 
-## Architecture
+You need Python 3. Then:
 
-```
-data/raw/*.csv (provided zip, not committed)
-        │
-        ├── src/build.py ──► outputs/results.json + CSVs ──► docs/data.json ──► dashboard (docs/)
-        │        │                                                    ▲
-        │        └────► src/make_report.py ──► report/*.md, docs/report.html, report.pdf
-        └── sql/cleaning.sql + sql/answers.sql ──► independent SQL cross-check (tests/)
-```
+1. Unzip the dataset given in the brief into `data/raw/`, so you have files like
+   `data/raw/orders.csv`, `customers.csv`, `experiment_assignment.csv`,
+   `stores.csv`, `riders.csv`, `cost_sheet.json` and `cost_rider_by_hour.csv`.
+   I did not upload the raw data to this public repo because it has customer
+   level details.
+2. Install the packages: `pip install -r requirements.txt`
+3. Run my main pipeline: `python3 src/build.py`
+   This cleans the data and writes my results to `outputs/` and the dashboard
+   data to `docs/data.json`.
+4. Make the report files: `python3 src/make_report.py`
+   This writes the report, CFO memo and other notes in `report/`, plus
+   `docs/report.html` and `report/report.pdf`.
+5. Check my answers: `python3 tests/test_sql.py && python3 tests/test_results.py`
+   The first test runs my SQL from the raw files and checks all 12 answers match
+   my Python answers. The second test checks the main numbers and dashboard
+   filter values.
+6. To see the website on your own computer:
+   `python3 -m http.server -d docs 8000` and open http://localhost:8000
+7. The live website is the `docs/` folder published with GitHub Pages from the
+   `main` branch.
 
-One source of truth: dashboard, report, memo and answers all read the same
-pipeline output, so numbers cannot drift between deliverables.
+## Files in this repo
 
-## Repository guide
-
-| Path | What it is |
+| Path | What is inside |
 |---|---|
-| `docs/` | Static dashboard (HTML/CSS/JS, no CDN) + `data.json` + `report.html`; served by GitHub Pages |
-| `src/build.py` | Cleaning, 12 answers, unit economics, experiment, halo, forecast, dashboard data |
-| `src/make_report.py` | Generates report, CFO memo, AI-judgment log, walkthrough, HTML + PDF |
-| `sql/cleaning.sql`, `sql/answers.sql` | SQL cleaning + the 12 queries (SQLite dialect) |
-| `notebook/analysis.ipynb` | Walkthrough notebook: load results, inspect answers/economics/experiment |
-| `outputs/` | `results.json`, city/hour-band/weekly/experiment CSVs, filter cells |
-| `report/` | Full report, 1-page CFO memo, AI judgment, walkthrough notes, submission links |
-| `tests/` | SQL-vs-Python assertion for all 12 answers + result sanity checks |
-| `.github/workflows/pages.yml` | Builds PDF and deploys dashboard + report to GitHub Pages |
+| `docs/` | My dashboard website (HTML, CSS, JavaScript) and its data file |
+| `src/build.py` | My main code: cleaning, 12 answers, margin, experiment, forecast |
+| `src/make_report.py` | Code that writes my report, memo and notes from the results |
+| `sql/cleaning.sql` | My SQL cleaning steps |
+| `sql/answers.sql` | My SQL queries for the 12 questions |
+| `notebook/analysis.ipynb` | A notebook where I show the main results step by step |
+| `outputs/` | My result files (JSON and CSV) |
+| `report/` | My full report, CFO memo, AI judgment note, walkthrough notes |
+| `tests/` | Tests I used to check SQL vs Python and the main numbers |
 
-## How to run (step by step)
+## Definitions I used
 
-1. Unzip the provided dataset into `data/raw/` so you have `data/raw/orders.csv`,
-   `customers.csv`, `experiment_assignment.csv`, `stores.csv`, `riders.csv`,
-   `cost_sheet.json`, `cost_rider_by_hour.csv`, `questions.md`.
-   (Raw customer-level data is intentionally not committed to this public repo.)
-2. Install dependencies: `pip install -r requirements.txt`
-3. Build everything: `python3 src/build.py`
-4. Generate report/PDF: `python3 src/make_report.py`
-5. Verify: `python3 tests/test_sql.py && python3 tests/test_results.py`
-6. View dashboard locally: `python3 -m http.server -d docs 8000` → http://localhost:8000
-7. Deploy: push to `main`; GitHub Actions publishes `docs/` + `report.pdf` to Pages.
+- Night means orders placed from 00:00 to 04:00 IST. "Since launch" means on or
+  after 28 Sep 2026, 00:00 IST.
+- I answered the questions using cleaned, delivered orders only.
+- Refund rows are linked to the original order, so a night order refunded in
+  the morning still counts as a night refund.
+- Margin per order = 22% × (GMV − discount) + delivery fee − rider cost
+  − ₹7 packaging − night store cost per order. Night store cost is
+  16 stores × 56 nights × ₹2,300, shared over all night orders.
+- For the experiment I counted all assigned users, including users who never
+  ordered. Counting only buyers would give a wrong answer.
+- One thing to note: on-time promise is 15 minutes at night and 10 minutes in
+  the day, so night on-time % looks better partly because the promise is
+  easier. I have mentioned this wherever I compare on-time %.
 
-## How to use the dashboard
+## How I checked my work
 
-- **Filters** (city, hour band, week, experiment group) recompute KPIs and the
-  overview charts from exact aggregated cells in `docs/data.json` (all 945
-  filter combinations are precomputed, so distinct customers and repeat rate
-  are exact for every slice — never summed across cells). Click a city in the
-  city table to drill into it.
-- **Unit economics:** city table, hour-band margins, waterfall, and the CFO
-  simulator (fee, basket uplift, rider cost, active stores; total demand held
-  fixed when stores change).
-- **Experiment:** ITT lift with CI, margin per assigned user, weekly novelty decay.
-- **Data quality / 12 answers:** ledger with rows affected and fixes; answer table.
-- **Bonus:** daytime halo (DiD), 4-week forecast with intervals, ask-the-data
-  (rule-based over predefined metrics — it cannot invent numbers).
-
-## Definitions & formulas
-
-- Night = 00:00–04:00 IST; since launch = ≥ 28 Sep 2026 00:00 IST.
-- Cleaned = deduped by `order_id`, test orders excluded, delivered only for answers;
-  city from store dimension; legacy POS UTC timestamps converted to IST.
-- Refunds (`-R` rows, +6h) attributed to the original order's city/band/window.
-- Net revenue = 22% × (GMV − discount) + delivery fee.
-- Contribution = net revenue − rider cost by IST hour − ₹7 packaging
-  − night-store allocation (16 stores × 56 nights × ₹2,300 ÷ night orders,
-  including zero-order store-nights). Refund-adjusted sensitivity in report.
-- Experiment = intention-to-treat over all assigned users (incl. zero orders);
-  bootstrap CI for lift, Welch CIs for conversion/AOV/margin effects, balance
-  + fee-compliance checks. On-time promise differs by band (15 min night,
-  10 min day) and is flagged wherever on-time is compared.
-
-## QA performed
-
-- SQL (from raw CSVs) vs Python: all 12 answers match (`tests/test_sql.py`).
-- Row bridge: 340,249 raw = 316,981 clean delivered + 3,702 duplicates + 900 test
-  + 8,661 cancelled + 10,005 refunds.
-- Dashboard filter cells: all 945 combinations checked; the all/all/all/all
-  cell, the night cell (incl. repeat customers) and a weekly night slice
-  (full week store cost) reconcile to headline numbers (`tests/test_results.py`).
-- Forecast chosen by backtest MAPE among 4 candidates; intervals by residual bootstrap.
-- Independent QA audit re-derived cleaning from raw data (duplicate pairs,
-  refund linkage/timing, store-night coverage, experiment denominators) and
-  tested alternative definitions; see the ambiguity audit in the report.
+- I calculated all 12 answers in Python and again in SQL. They matched.
+- Row count check: 340,249 raw rows = 316,981 clean delivered + 3,702
+  duplicates + 900 test + 8,661 cancelled + 10,005 refund rows.
+- I checked the dashboard filters for all 945 filter combinations, so the
+  numbers on the website are correct for every selection.
+- For the forecast, I tested 4 simple methods on past weeks and picked the one
+  with the lowest error.
 
 ## Limitations
 
-Costs from the provided sheet (flat per order/night); 8 post-launch weeks cannot
-separate novelty from seasonality fully; forecast assumes no price/store changes.
+- I used the costs given in the cost sheet. Real rider and store costs may
+  change with distance, time and city.
+- I have only 8 weeks after launch, so I cannot fully separate the "new thing"
+  effect from season effects.
+- My forecast assumes prices and stores stay the same. If Zippto adds a fee,
+  demand will change.
