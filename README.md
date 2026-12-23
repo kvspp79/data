@@ -35,7 +35,9 @@ Gurugram first.
    - **Overview** — orders and margin by city and by hour band. You can click a
      city row in the table to filter the page to that city.
    - **Unit economics** — how much money one order makes or loses, city by city
-     and hour by hour, plus the break-even numbers.
+     and hour by hour, plus the break-even numbers, a sensitivity chart (which
+     lever moves night margin most), my keep/watch/shrink ranking of all 16
+     night stores, and my 30–60–90 day plan.
    - **Experiment** — free delivery vs control: orders per user, margin per
      user, and how the effect changed week by week.
    - **Data quality** — every problem I found in the raw data, how many rows it
@@ -78,7 +80,12 @@ Gurugram first.
    because it was new and free, not because it became a habit.
 6. **I did the bonus work:** checked if night users also order more in the day
    (no clear proof), forecast night orders for the next 4 weeks, and made the
-   simulator and ask-the-data box in the dashboard.
+   simulator and ask-the-data box in the dashboard. I also checked robustness:
+   no single lever (fee, basket, rider cost, store cost, or volume) fixes
+   night margin alone, the 95% confidence interval for night margin is fully
+   below zero, and only 1 of 16 night stores is above break-even — so I ranked
+   every store keep/watch/shrink-first and wrote a 30–60–90 day plan with a
+   fee/minimum-basket test design, guardrails and stop rules.
 7. **I made the dashboard and report** from the same calculated numbers, so the
    website, report and memo all show the same values.
 
