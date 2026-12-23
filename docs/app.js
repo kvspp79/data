@@ -33,6 +33,12 @@ function fmtDate(v) {
   if (isNaN(d)) return String(v);
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
+function fmtDateShort(v) {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (isNaN(d)) return String(v);
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).replace("Sept", "Sep");
+}
 const esc = s => String(s === null || s === undefined ? "" : s)
   .replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const emptyState = msg => `<div class="empty">${esc(msg)}</div>`;
@@ -52,10 +58,14 @@ function initTabs() {
     if (focus) tab.focus();
     if (scroll) {
       const panel = document.getElementById(tab.getAttribute("aria-controls"));
-      const nav = document.querySelector(".tabs");
-      const y = panel.getBoundingClientRect().top + window.scrollY -
-        (nav ? nav.offsetHeight + 18 : 84);
-      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      // Wait two frames so the unhidden panel has its final layout, then jump
+      // instantly (smooth scrolling was landing mid-panel on long panels).
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const nav = document.querySelector(".tabs");
+        const offset = nav ? nav.getBoundingClientRect().height + 10 : 84;
+        const y = panel.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+      }));
     }
     try { history.replaceState(null, "", "#" + tab.id.replace("tab-", "")); } catch (e) { /* file:// */ }
   }
@@ -276,6 +286,19 @@ function chartTable(headers, rows) {
     "</tbody></table></div></details>";
 }
 
+/* Chart width follows the panel, not a fixed 640 viewBox: between 861-1120px
+   the two-column panels are only ~420-530px wide, so a fixed 640 viewBox
+   shrank 11px labels to ~7px and crowded the axis. Hidden tab panels report
+   clientWidth 0, so estimate from the viewport/grid breakpoint then. */
+function chartWidth(el) {
+  const cw = el && el.clientWidth;
+  if (cw > 0) return Math.max(260, Math.min(680, Math.round(cw)));
+  const vw = window.innerWidth || 1024;
+  const wrap = Math.min(1120, vw) - (vw <= 480 ? 28 : 40);
+  const panel = vw > 1020 ? (wrap - 20) / 2 : wrap;
+  return Math.max(260, Math.min(680, Math.round(panel - (vw <= 860 ? 36 : 44))));
+}
+
 /* Multi-series line chart. series: [{name,color,dashed,points:[{label,y}]}]
    band: optional {labels, low:[], high:[]} drawn behind the lines. */
 function lineChart(el, cfg) {
@@ -287,13 +310,27 @@ function lineChart(el, cfg) {
   if (cfg.band) { cfg.band.low.forEach(v => { if (num(v) !== null) allY.push(num(v)); });
                   cfg.band.high.forEach(v => { if (num(v) !== null) allY.push(num(v)); }); }
   if (!allY.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
-  const W = 640, H = 320, m = { t: 16, r: 68, b: 64, l: 58 };
+  const W = chartWidth(el), H = W < 430 ? 270 : 320;
+  const m = { t: 16, r: 66, b: 56, l: 56 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const zeroBase = cfg.zeroBase !== false;
   const yMin = Math.min(...allY), yMax = Math.max(...allY);
-  const yPad = zeroBase ? 0 : Math.max((yMax - yMin) * 0.12, Math.abs(yMax) * 0.01);
-  const { lo, hi, ticks } = niceTicks(zeroBase ? Math.min(0, yMin) : yMin - yPad,
-                                      yMax + yPad, cfg.yTickCount || 4);
+  let lo, hi, ticks;
+  if (zeroBase) {
+    ({ lo, hi, ticks } = niceTicks(Math.min(0, yMin), yMax, cfg.yTickCount || 4));
+  } else {
+    // Tight data-range axis (forecast): pad the data span by 8% and round
+    // outward to a clean step, so lines/band use the full plot height at
+    // every width instead of sitting at the top of a 0-based axis.
+    const span = Math.max(yMax - yMin, 1);
+    const rawStep = span / 5;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= rawStep) || 10 * mag;
+    lo = Math.floor((yMin - span * 0.08) / step) * step;
+    hi = Math.ceil((yMax + span * 0.08) / step) * step;
+    ticks = [];
+    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  }
   const xPad = 12;
   const x = i => m.l + xPad + (labels.length === 1 ? (iw - 2 * xPad) / 2
     : (i / (labels.length - 1)) * (iw - 2 * xPad));
@@ -304,16 +341,23 @@ function lineChart(el, cfg) {
     svg += `<line class="${t === 0 ? "zero" : "grid"}" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>` +
       `<text class="tick" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(fmt(t))}</text>`;
   });
-  const step = labels.length > 14 ? Math.ceil(labels.length / 12) : 1;
-  labels.forEach((lab, i) => {
-    if (i % step === 0 || i === labels.length - 1)
-      svg += `<text class="tick" transform="translate(${x(i)},${H - m.b + 14}) rotate(-32)" text-anchor="end">${esc(lab)}</text>`;
+  // Thin x labels to what fits the actual plot width (~64px per label);
+  // always keep first and last, dropping a too-close neighbour of the last.
+  const maxLabels = Math.max(3, Math.floor(iw / 64));
+  const step = Math.max(1, Math.ceil(labels.length / maxLabels));
+  const shown = labels.map((_, i) => i).filter(i => i % step === 0);
+  if (shown[shown.length - 1] !== labels.length - 1) {
+    if (labels.length - 1 - shown[shown.length - 1] < step && shown.length > 1) shown.pop();
+    shown.push(labels.length - 1);
+  }
+  shown.forEach(i => {
+    svg += `<text class="tick" transform="translate(${x(i)},${H - m.b + 14}) rotate(-28)" text-anchor="end">${esc(labels[i])}</text>`;
   });
   if (cfg.band) {
     const top = cfg.band.high.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean);
     const bot = cfg.band.low.map((v, i) => num(v) === null ? null : `${x(i)},${y(num(v))}`).filter(Boolean).reverse();
     if (top.length && bot.length)
-      svg += `<polygon points="${top.concat(bot).join(" ")}" fill="${C.rose}" opacity="0.38" stroke="${C.roseDark}" stroke-width="1" stroke-dasharray="4 3"/>`;
+      svg += `<polygon points="${top.concat(bot).join(" ")}" fill="${C.rose}" opacity="0.5" stroke="${C.roseDark}" stroke-width="1.4" stroke-dasharray="4 3"/>`;
   }
   const endLabels = [];
   series.forEach(s => {
@@ -328,7 +372,7 @@ function lineChart(el, cfg) {
   });
   endLabels.sort((a, b) => a.y - b.y);
   for (let i = 1; i < endLabels.length; i++)
-    if (endLabels[i].y - endLabels[i - 1].y < 17) endLabels[i].y = endLabels[i - 1].y + 17;
+    if (endLabels[i].y - endLabels[i - 1].y < 21) endLabels[i].y = endLabels[i - 1].y + 21;
   endLabels.forEach(l => {
     const ly = Math.min(Math.max(l.y, m.t + 8), H - m.b);
     svg += `<text class="val" x="${l.x}" y="${ly}" text-anchor="start">${esc(l.text)}</text>`;
@@ -344,7 +388,7 @@ function barChart(el, cfg) {
   const rows = cfg.rows.filter(r => num(r.value) !== null);
   if (!rows.length) { el.innerHTML = emptyState(cfg.empty || "No data for this chart yet."); return; }
   const fmt = cfg.fmt || (v => fmtINR(v));
-  const W = 640, rowH = 44, m = { t: 8, r: 78, b: 30, l: 150 };
+  const W = chartWidth(el), rowH = 44, m = { t: 8, r: 76, b: 30, l: W < 430 ? 108 : 150 };
   const H = m.t + m.b + rows.length * rowH, iw = W - m.l - m.r;
   const vals = rows.map(r => num(r.value));
   let { lo, hi, ticks } = niceTicks(Math.min(0, Math.min(...vals)), Math.max(0, Math.max(...vals)), 4);
@@ -395,7 +439,7 @@ function waterfall(el, steps, aria) {
     return bar;
   });
   if (!bars.some(b => b.total)) bars.push({ label: "Contribution / order", from: 0, to: running, total: true, value: running });
-  const W = 640, H = 320, m = { t: 30, r: 14, b: 64, l: 58 };
+  const W = chartWidth(el), H = W < 430 ? 280 : 320, m = { t: 30, r: 14, b: 64, l: 56 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const extremes = bars.flatMap(b => [b.from, b.to]).concat([0]);
   const { lo, hi, ticks } = niceTicks(Math.min(...extremes), Math.max(...extremes), 4);
@@ -469,8 +513,8 @@ function renderOverview(sel) {
     title: "Weekly night and day orders", empty: "Weekly trend will appear once weekly data is in data.json.",
     aria: "Line chart of weekly night orders versus day orders",
     series: [
-      { name: "Night orders", color: C.roseDark, points: wkRows.map(w => ({ label: fmtDate(w.week_start), y: w.night_orders })) },
-      { name: "Day orders", color: C.teal, points: wkRows.map(w => ({ label: fmtDate(w.week_start), y: w.day_orders })) }
+      { name: "Night orders", color: C.roseDark, points: wkRows.map(w => ({ label: fmtDateShort(w.week_start), y: w.night_orders })) },
+      { name: "Day orders", color: C.teal, points: wkRows.map(w => ({ label: fmtDateShort(w.week_start), y: w.day_orders })) }
     ],
     table: { headers: ["Week starting", "Night orders", "Day orders", "Night GMV", "Night margin / order", "Night on-time"],
       rows: wkRows.map(w => [fmtDate(w.week_start), fmtInt(w.night_orders), fmtInt(w.day_orders),
@@ -686,8 +730,8 @@ function renderExperiment() {
     empty: "Weekly experiment data will appear once it is in data.json.",
     yFmt: v => fmtNum(v, 3),
     series: [
-      { name: "Free delivery", color: C.roseDark, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.free_orders_per_user })) },
-      { name: "Control", color: C.teal, points: wk.map(w => ({ label: fmtDate(w.week_start), y: w.control_orders_per_user })) }
+      { name: "Free delivery", color: C.roseDark, points: wk.map(w => ({ label: fmtDateShort(w.week_start), y: w.free_orders_per_user })) },
+      { name: "Control", color: C.teal, points: wk.map(w => ({ label: fmtDateShort(w.week_start), y: w.control_orders_per_user })) }
     ],
     table: { headers: ["Week starting", "Free / user", "Control / user", "Lift"],
       rows: wk.map(w => [fmtDate(w.week_start), fmtNum(w.free_orders_per_user, 3),
@@ -768,11 +812,11 @@ function renderBonus() {
     aria: "Line chart of actual night orders against forecast with uncertainty band",
     empty: "Forecast will appear once forecast data is in data.json.",
     series: [
-      { name: "Actual", color: C.deep, points: fc.map(f => ({ label: fmtDate(f.week_start), y: f.actual })) },
-      { name: "Forecast", color: C.roseDark, dashed: true, points: fc.map(f => ({ label: fmtDate(f.week_start), y: f.forecast })) }
+      { name: "Actual", color: C.deep, points: fc.map(f => ({ label: fmtDateShort(f.week_start), y: f.actual })) },
+      { name: "Forecast", color: C.roseDark, dashed: true, points: fc.map(f => ({ label: fmtDateShort(f.week_start), y: f.forecast })) }
     ],
     band: fc.some(f => num(f.low) !== null && num(f.high) !== null)
-      ? { name: "Forecast band", labels: fc.map(f => fmtDate(f.week_start)),
+      ? { name: "Forecast band", labels: fc.map(f => fmtDateShort(f.week_start)),
           low: fc.map(f => f.low), high: fc.map(f => f.high) } : null,
     table: { headers: ["Week starting", "Actual", "Forecast", "Band low", "Band high"],
       rows: fc.map(f => [fmtDate(f.week_start), fmtInt(f.actual), fmtInt(f.forecast), fmtInt(f.low), fmtInt(f.high)]) }
@@ -782,10 +826,10 @@ function renderBonus() {
   $("#halo-body").innerHTML =
     (halo.summary ? `<p style="margin-bottom:14px">${esc(halo.summary)}</p>` : "") +
     (rows.length
-      ? `<div class="table-scroll"><table><thead><tr><th scope="col">Metric</th><th scope="col">Free</th><th scope="col">Control</th><th scope="col">Difference</th><th scope="col">95% CI</th></tr></thead><tbody>` +
-        rows.map(r => `<tr><td>${esc(r.metric)}</td><td>${esc(r.free)}</td><td>${esc(r.control)}</td>
-          <td class="${signClass(r.diff)}">${esc(r.diff)}</td>
-          <td>${num(r.ci_low) !== null && num(r.ci_high) !== null ? esc(fmtNum(r.ci_low) + " to " + fmtNum(r.ci_high)) : "—"}</td></tr>`).join("") +
+      ? `<div class="table-scroll"><table class="halo-table"><thead><tr><th scope="col">Metric</th><th scope="col">Free</th><th scope="col">Control</th><th scope="col">Difference</th><th scope="col">95% CI</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td data-label="Metric">${esc(r.metric)}</td><td data-label="Free">${esc(fmtNum(r.free, 4))}</td><td data-label="Control">${esc(fmtNum(r.control, 4))}</td>
+          <td data-label="Difference" class="${signClass(r.diff)}">${esc(fmtNum(r.diff, 4))}</td>
+          <td data-label="95% CI">${num(r.ci_low) !== null && num(r.ci_high) !== null ? esc(fmtNum(r.ci_low, 4) + " to " + fmtNum(r.ci_high, 4)) : "—"}</td></tr>`).join("") +
         "</tbody></table></div>"
       : emptyState("Halo analysis will appear once it is in data.json."));
 }
@@ -941,6 +985,20 @@ function renderAll() {
 }
 initTabs();
 initAsk();
+let resizeTimer = null, lastChartW = window.innerWidth;
+window.addEventListener("resize", () => {
+  if (Math.abs(window.innerWidth - lastChartW) < 24) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    lastChartW = window.innerWidth;
+    if (!Object.keys(DATA).length) return;
+    renderOverview(currentSel());
+    waterfall($("#chart-waterfall-night"), (DATA.margin_waterfall || {}).night, "Waterfall of contribution margin per night order");
+    waterfall($("#chart-waterfall-day"), (DATA.margin_waterfall || {}).day, "Waterfall of contribution margin per day order");
+    renderExperiment();
+    renderBonus();
+  }, 250);
+});
 fetch("data.json", { cache: "no-store" })
   .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
   .then(json => { DATA = json || {}; renderAll(); })

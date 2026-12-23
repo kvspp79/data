@@ -83,7 +83,7 @@ select:hover,input[type="text"]:hover{border-color:var(--rose)}
 .filter-status strong{color:var(--ink)}
 
 /* ---------- KPI cards ---------- */
-.kpi-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+.kpi-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;align-items:stretch}
 .kpi{grid-column:span 3}
 .kpi:nth-child(n+5){grid-column:span 4}
 .kpi{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--teal);
@@ -124,13 +124,13 @@ td .detail{display:block;color:var(--muted);font-size:.87rem;margin-top:3px;max-
 
 /* ---------- Charts (inline SVG) ---------- */
 .chart{min-height:60px}
-.chart svg{display:block;width:100%;height:auto}
+.chart svg{display:block;width:100%;height:auto;max-width:680px;margin:0 auto}
 .chart .axis{stroke:var(--line);stroke-width:1}
 .chart .zero{stroke:var(--rose-dark);stroke-width:1.8}
 .chart .grid{stroke:var(--line);stroke-width:.6;stroke-dasharray:3 4}
 .chart text{font-family:var(--font);fill:var(--muted)}
-.chart .tick{font-size:11px}
-.chart .val{font-size:11.5px;font-weight:700;fill:var(--ink)}
+.chart .tick{font-size:11.5px}
+.chart .val{font-size:12.5px;font-weight:700;fill:var(--ink)}
 .chart .val-in{fill:#fff}
 .chart .cat{font-size:12px;fill:var(--ink)}
 .legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.86rem;color:var(--muted);margin:4px 0 10px}
@@ -138,6 +138,19 @@ td .detail{display:block;color:var(--muted);font-size:.87rem;margin-top:3px;max-
 details.chart-data{margin-top:10px;font-size:.9rem}
 details.chart-data summary{cursor:pointer;color:var(--teal);font-weight:650}
 details.chart-data table{margin-top:8px}
+
+/* Halo table: 5 numeric columns must fit the panel without sideways scroll */
+.halo-table{font-size:.88rem}
+.halo-table th,.halo-table td{padding:9px 7px;white-space:nowrap}
+.halo-table td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:130px}
+@media (max-width:560px){
+  .halo-table thead{display:none}
+  .halo-table,.halo-table tbody,.halo-table tr,.halo-table td{display:block;width:100%}
+  .halo-table tr{border-bottom:2px solid var(--line);padding:8px 0}
+  .halo-table td{display:flex;justify-content:space-between;gap:16px;border-bottom:0;padding:4px 2px;text-align:right}
+  .halo-table td::before{content:attr(data-label);font-weight:700;color:var(--muted);text-align:left}
+  .halo-table td:first-child{font-weight:700}
+}
 
 /* ---------- Callouts ---------- */
 .callout{border-radius:var(--radius);padding:20px 22px;margin-bottom:20px;border:1px solid var(--line);
@@ -191,16 +204,18 @@ input[type="range"]{width:100%;accent-color:var(--teal);height:32px;cursor:point
 .noscript{padding-top:20px;color:var(--bad);font-weight:650}
 
 /* ---------- Responsive ---------- */
+@media (max-width:1020px){
+  .grid-2,.sim-grid{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(6,1fr)}
+  .kpi{grid-column:span 3}
+  .kpi:nth-child(n+5){grid-column:span 2}
+}
 @media (max-width:860px){
   .hero-inner{grid-template-columns:1fr;gap:24px;padding-top:38px;padding-bottom:38px}
-  .grid-2,.sim-grid{grid-template-columns:1fr}
   .filters{grid-template-columns:1fr 1fr}
   .filters .btn{grid-column:1/-1}
   [role="tablist"]{border-radius:var(--radius);overflow-x:auto;flex-wrap:nowrap}
   .panel{padding:18px}
-  .kpi-grid{grid-template-columns:repeat(6,1fr)}
-  .kpi{grid-column:span 3}
-  .kpi:nth-child(n+5){grid-column:span 2}
 }
 @media (max-width:480px){
   .wrap{padding:0 14px 44px}
