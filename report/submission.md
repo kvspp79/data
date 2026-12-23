@@ -4,7 +4,7 @@
 - Live dashboard: https://kvspp79.github.io/data/
 - Report (HTML): https://kvspp79.github.io/data/report.html
 - Report (PDF): https://kvspp79.github.io/data/report.pdf
-- CFO memo: https://github.com/kvspp79/data/blob/main/report/cfo-memo.md
+- CFO memo: section 11 of my report (https://kvspp79.github.io/data/report.html), standalone copy at https://github.com/kvspp79/data/blob/main/report/cfo-memo.md
 - AI judgment note: https://github.com/kvspp79/data/blob/main/report/ai-judgment.md
 - SQL: https://github.com/kvspp79/data/blob/main/sql/answers.sql · Notebook: https://github.com/kvspp79/data/blob/main/notebook/analysis.ipynb
 
