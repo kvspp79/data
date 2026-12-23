@@ -716,7 +716,8 @@
   ]
  },
  "simulator_defaults": {
-  "night_orders_per_store_night": 32.75,
+  "night_orders": 29343,
+  "night_orders_per_store_night": 32.7489,
   "avg_gmv": 475.08,
   "avg_discount": 10.84,
   "delivery_fee": 11.58,
