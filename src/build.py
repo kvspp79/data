@@ -391,6 +391,122 @@ sensitivity = {
     'store_nights_with_zero_orders': int(len(night_stores) * n_nights
                                          - night.groupby(['store_id', night.ist.dt.normalize()]).ngroups),
 }
+# ---------- robustness: sensitivity, margin CI, store ranking, playbook ----------
+base_margin = float(night.contribution.mean())
+avg_fee, avg_rider = float(night.delivery_fee.mean()), float(night.rider_cost.mean())
+def sens_row(lever, change, delta_adverse, delta_favourable, breakeven_alone):
+    return {'lever': lever, 'change': change,
+            'margin_adverse': r2(base_margin + delta_adverse),
+            'margin_favourable': r2(base_margin + delta_favourable),
+            'swing': r2(abs(delta_favourable - delta_adverse)),
+            'breakeven_alone': breakeven_alone}
+tornado = [
+    sens_row('Orders per store-night', '±20% volume, same 16 stores',
+             alloc_per_night_order - alloc_per_night_order / 0.8,
+             alloc_per_night_order - alloc_per_night_order / 1.2,
+             f"{be_orders_per_store_night:.2f} orders/store-night (now {actual_op_sn:.2f})"),
+    sens_row('Night store cost', '±20% of ₹2,300/store-night',
+             -0.2 * alloc_per_night_order, 0.2 * alloc_per_night_order,
+             f"₹{STORE_NIGHT_COST * var_per_night / alloc_per_night_order:,.0f}/store-night "
+             f"({(1 - var_per_night / alloc_per_night_order) * 100:.1f}% lower)"),
+    sens_row('Rider cost', '±20% of night rider cost/order',
+             -0.2 * avg_rider, 0.2 * avg_rider,
+             f"₹{avg_rider + base_margin:,.2f}/order ({-base_margin / avg_rider * 100:.1f}% lower)"),
+    sens_row('Basket size (AOV)', '±10% of night AOV',
+             -GM_RATE * 0.1 * float(night.gmv.mean()), GM_RATE * 0.1 * float(night.gmv.mean()),
+             f"AOV ₹{breakeven['aov_needed']:,.2f} "
+             f"({(breakeven['aov_needed'] / float(night.gmv.mean()) - 1) * 100:.1f}% higher)"),
+    sens_row('Delivery fee', '±₹10/order',
+             -10.0, 10.0,
+             f"avg fee ₹{avg_fee - base_margin:,.2f}/order (+₹{-base_margin:,.2f})"),
+]
+tornado.sort(key=lambda x: -x['swing'])
+# Cluster bootstrap CI for night margin/order: resample store-nights (the
+# unit that carries the fixed ₹2,300 cost), not individual orders.
+sn = night.groupby(['store_id', night.ist.dt.normalize()]).agg(
+    var_sum=('variable_contribution', 'sum'), orders=('order_id', 'count')).reset_index()
+# include any zero-order store-nights so the fixed cost is never dropped
+all_sn = pd.MultiIndex.from_product(
+    [night_stores.store_id, pd.date_range(LAUNCH, periods=n_nights, freq='D')],
+    names=['store_id', 'ist']).to_frame(index=False)
+sn = all_sn.merge(sn, on=['store_id', 'ist'], how='left').fillna({'var_sum': 0.0, 'orders': 0})
+sn_var, sn_orders = sn.var_sum.values, sn.orders.values.astype(float)
+boot_idx = RNG.integers(0, len(sn), size=(4000, len(sn)))
+boot_margin = (sn_var[boot_idx].sum(axis=1) - STORE_NIGHT_COST * len(sn)) / sn_orders[boot_idx].sum(axis=1)
+margin_ci = {'estimate': r2(base_margin),
+             'ci_low': r2(np.percentile(boot_margin, 2.5)),
+             'ci_high': r2(np.percentile(boot_margin, 97.5)),
+             'method': 'Cluster bootstrap over %d store-nights (4,000 resamples, seeded): '
+                       'each resampled store-night carries its full ₹2,300 cost, so the interval '
+                       'reflects store-night density risk, not just order mix.' % len(sn),
+             'prob_margin_positive_pct': pct(float((boot_margin > 0).mean()))}
+# store-level night ranking (own store cost charged to own orders)
+store_rows = []
+for _, s in night_stores.iterrows():
+    g = night[night.store_id == s.store_id]
+    op_sn = len(g) / n_nights
+    total = float(g.variable_contribution.sum()) - n_nights * STORE_NIGHT_COST
+    m_order = total / len(g) if len(g) else None
+    action = ('Keep' if m_order is not None and m_order >= 0
+              else 'Watch — fee/min-basket first' if m_order is not None and m_order >= -15
+              else 'Shrink first')
+    store_rows.append({'store_id': s.store_id, 'city': s.city, 'night_orders': int(len(g)),
+                       'orders_per_store_night': round(op_sn, 2),
+                       'gap_to_breakeven_per_night': round(be_orders_per_store_night - op_sn, 2),
+                       'night_aov': r2(g.gmv.mean()) if len(g) else None,
+                       'variable_per_order': r2(g.variable_contribution.mean()) if len(g) else None,
+                       'margin_per_order': r2(m_order) if m_order is not None else None,
+                       'total_contribution': r2(total), 'action': action})
+store_rows.sort(key=lambda x: x['margin_per_order'])
+city_store_summary = []
+for city in sorted(night_stores.city.unique()):
+    rows = [x for x in store_rows if x['city'] == city]
+    city_store_summary.append({'city': city, 'night_stores': len(rows),
+                               'keep': sum(x['action'] == 'Keep' for x in rows),
+                               'watch': sum(x['action'].startswith('Watch') for x in rows),
+                               'shrink_first': sum(x['action'] == 'Shrink first' for x in rows),
+                               'best_store': max(rows, key=lambda x: x['margin_per_order'])['store_id'],
+                               'worst_store': min(rows, key=lambda x: x['margin_per_order'])['store_id']})
+# fee/min-basket test sizing: users per arm to detect ₹10 margin/user (80% power)
+sd_margin_user = float(user_night['contribution_per_user'].std(ddof=1))
+n_per_arm = int(math.ceil(2 * (1.96 + 0.84) ** 2 * sd_margin_user ** 2 / 10.0 ** 2))
+playbook = {
+    'test_design': {'arms': ['A: ₹25 flat night fee', 'B: ₹15 fee + ₹549 minimum basket',
+                             'C: current pricing (control)'],
+                    'randomisation': 'By user, stratified by city; 4 full weeks so weekday/weekend mix matches.',
+                    'primary_metric': 'Contribution margin per assigned user (all assigned users, incl. zero orders).',
+                    'users_per_arm_for_rs10_margin_user': n_per_arm,
+                    'margin_per_user_sd': r2(sd_margin_user)},
+    'phases': [
+        {'phase': 'Days 0–30 — stop the leak',
+         'actions': ['End blanket free delivery; keep the ₹25 control fee as the default night fee.',
+                     'Freeze new night stores; publish the store ranking to city teams.',
+                     'Start the fee/min-basket test in Bengaluru and Mumbai only.'],
+         'guardrails': 'Night on-time ≥ 75%, refund rate ≤ 3.5% of GMV, conversion drop vs control < 3 pp.',
+         'kill_criteria': 'Stop an arm early if margin/user is below control after 2 weeks with the CI fully below zero.'},
+        {'phase': 'Days 31–60 — shrink where density cannot pay',
+         'actions': ['Cut night hours or close the Shrink-first stores in Hyderabad and Gurugram; '
+                     'move their demand to the nearest kept store.',
+                     'Roll the winning fee arm to Hyderabad/Gurugram kept stores only.',
+                     'Re-measure orders/store-night weekly against the 47.22 break-even.'],
+         'guardrails': 'Kept stores stay ≥ 40 orders/store-night; day orders/user does not fall (halo check).',
+         'kill_criteria': 'Any kept store below 35 orders/store-night for 2 straight weeks loses night hours.'},
+        {'phase': 'Days 61–90 — scale only what pays',
+         'actions': ['Expand night only in stores at/above break-even density for 4 straight weeks.',
+                     'Negotiate rider/store cost using the sensitivity table: volume density first, '
+                     'store cost second.',
+                     'Decide city by city: keep, shrink, or exit night, with margin/user as the score.'],
+         'guardrails': 'Night margin/order ≥ ₹0 in each kept city; repeat rate does not drop below 80%.',
+         'kill_criteria': 'Exit night in any city still below −₹10/order after fee + shrink actions.'},
+    ]}
+robustness = {'base_margin_per_order': r2(base_margin), 'tornado': tornado,
+              'margin_ci': margin_ci, 'store_ranking': store_rows,
+              'city_store_summary': city_store_summary, 'playbook': playbook,
+              'interpretation': 'No single plausible lever closes the ₹21.52 gap alone: even +20% volume, '
+                                '−20% store cost or +₹10 fee leaves night negative. Density '
+                                '(orders/store-night) and store cost move margin most, so the fix is a '
+                                'combination — fee/min-basket plus fewer, denser night stores.'}
+
 # ---------- dashboard filter cells (all filter combinations) ----------
 # One row per city x hour-band x week x group combination, including 'all'
 # roll-ups (945 rows), so the dashboard never sums across cells: distinct
@@ -483,6 +599,7 @@ kpis = {'night_orders': int(len(night)), 'day_orders': int(len(day)),
 results = {'answers': answers, 'dq': dq, 'bridge': bridge, 'kpis': kpis, 'city': city_rows,
            'hour_band': band_rows, 'weekly': weekly, 'experiment': experiment, 'halo': halo,
            'forecast': forecast_block, 'breakeven': breakeven, 'sensitivity': sensitivity,
+           'robustness': robustness,
            'margin_waterfall': {'night': waterfall(night, alloc_per_night_order), 'day': waterfall(day, 0.0)},
            'simulator_defaults': {'night_orders': int(len(night)),
                                   'night_orders_per_store_night': round(actual_op_sn, 4),
@@ -532,6 +649,8 @@ pd.DataFrame(city_rows).to_csv(OUT / 'city_economics.csv', index=False)
 pd.DataFrame(band_rows).to_csv(OUT / 'hour_band_economics.csv', index=False)
 pd.DataFrame(weekly).to_csv(OUT / 'weekly.csv', index=False)
 pd.DataFrame(exp_weekly).to_csv(OUT / 'experiment_weekly.csv', index=False)
+pd.DataFrame(store_rows).to_csv(OUT / 'store_ranking.csv', index=False)
+pd.DataFrame(tornado).to_csv(OUT / 'sensitivity_tornado.csv', index=False)
 # dashboard data
 answers_table = [
  {'n': 1, 'question': 'Delivered orders after cleaning (16 weeks)', 'answer': f"{answers['q1_delivered_clean']:,}", 'detail': 'Deduped by order_id, test orders excluded. SQL: sql/answers.sql Q1'},
@@ -556,7 +675,7 @@ dash = {'meta': {**results['meta'], 'title': 'Zippto Night Owl',
         'margin_waterfall': results['margin_waterfall'],
         'simulator_defaults': results['simulator_defaults'],
         'forecast': forecast_block['series'], 'forecast_meta': forecast_block,
-        'halo': halo, 'breakeven': breakeven, 'filters_data': cells}
+        'halo': halo, 'breakeven': breakeven, 'robustness': robustness, 'filters_data': cells}
 (ROOT / 'docs' / 'data.json').write_text(json.dumps(dash))
 (OUT / 'results.json').write_text(json.dumps(results, indent=1))
 print(json.dumps({'answers': answers, 'bridge': bridge, 'breakeven': breakeven,

@@ -24,6 +24,17 @@ exp_md = '\n'.join(
     f"{g['orders_per_converter']} | {inr(g['aov'])} | {inr(g['margin_per_order'])} | {inr(g['margin_per_user'])} |"
     for g in E['groups'])
 weekly_exp = ' → '.join(f"{w['lift_pct']}%" for w in E['weekly'])
+RB = R['robustness']
+tornado_md = '\n'.join(
+    f"| {t['lever']} | {t['change']} | {inr(t['margin_adverse'])} | {inr(t['margin_favourable'])} | {t['breakeven_alone']} |"
+    for t in RB['tornado'])
+store_md = '\n'.join(
+    f"| {x['store_id']} | {x['city']} | {x['orders_per_store_night']} | {inr(x['margin_per_order'])} | {x['action']} |"
+    for x in RB['store_ranking'])
+playbook_md = '\n'.join(
+    f"**{ph['phase']}**\n\n" + '\n'.join(f"- {a}" for a in ph['actions']) +
+    f"\n\nGuardrails: {ph['guardrails']} Stop rule: {ph['kill_criteria']}\n"
+    for ph in RB['playbook']['phases'])
 
 report = f"""# Zippto Night Owl — are late-night orders making or losing money?
 
@@ -254,7 +265,52 @@ the numbers match everywhere.
   only from my calculated numbers and says it does not know for other
   questions, so it will not make up numbers.
 
-## 8. Risks and limitations
+## 8. Robustness — what would have to change, and my 30–60–90 day plan
+
+I checked how sensitive night margin is to each lever, one at a time.
+Today margin is {inr(RB['base_margin_per_order'])} per night order.
+
+| Lever | Change I tested | Margin (bad side) | Margin (good side) | Break-even from this lever alone |
+|---|---|---:|---:|---|
+{tornado_md}
+
+My reading: no single realistic change fixes the night. Even 20% more
+orders per store, 20% lower store cost, or ₹10 more fee per order still
+leaves margin negative. Order density and store cost move margin the most,
+so my plan combines a fee/minimum basket with fewer, denser night stores.
+
+I also put a confidence interval on night margin. Resampling whole
+store-nights (each one carrying its full ₹2,300 cost), margin is
+{inr(RB['margin_ci']['estimate'])} per order with a 95% interval of
+{inr(RB['margin_ci']['ci_low'])} to {inr(RB['margin_ci']['ci_high'])}. The
+whole interval is below zero, so I am confident the night really loses
+money — this is not just noise from a few bad orders.
+
+Next I ranked every night store by charging each store its own
+₹2,300/night. Break-even is {B['breakeven_orders_per_store_night']} orders
+per store-night.
+
+| Store | City | Orders/store-night | Margin/order | My call |
+|---|---|---:|---:|---|
+{store_md}
+
+Only one store (SBEN01, Bengaluru) is above break-even. All Hyderabad and
+Gurugram night stores are shrink-first — they get only about 22–24 orders
+per store-night, roughly half of break-even. Mumbai and the other Bengaluru
+stores are close enough that a fee or minimum basket can plausibly fix them.
+
+**My 30–60–90 day plan.** First, my fee test design: three arms
+({'; '.join(RB['playbook']['test_design']['arms'])}), randomised by user
+within each city, run for 4 full weeks. My main metric is contribution
+margin per assigned user, counting users who never order — the same honest
+denominator I used for the free-delivery experiment. With the margin/user
+variation I measured, about
+{RB['playbook']['test_design']['users_per_arm_for_rs10_margin_user']:,} users
+per arm can detect a ₹10 margin/user difference.
+
+{playbook_md}
+
+## 9. Risks and limitations
 
 - I used the costs from the given cost sheet. Rider cost is fixed per order by
   hour, and store cost is fixed per night. In real life these costs can change.
@@ -267,7 +323,7 @@ the numbers match everywhere.
   fee, demand will change — the experiment shows people do react to the fee,
   even if the effect became smaller over time.
 
-## 9. How to run my work again
+## 10. How to run my work again
 
 Run `python3 src/build.py` (you need the dataset files in `data/raw/`). This
 creates my results in `outputs/` and dashboard data in `docs/data.json`. Then
